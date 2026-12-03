@@ -2,11 +2,6 @@
  * @file AuthScreen.jsx
  * @description Màn hình Đăng ký / Đăng nhập
  * @assigned_to Thành viên A
- * 
- * CẦN THÊM GÌ:
- * - Form nhập username, password (và confirmPassword nếu là đăng ký).
- * - Gọi hook useAuth() để thực thi login(username, password) hoặc register(username, password).
- * - Hiển thị thông báo lỗi rõ ràng khi thất bại.
  */
 
 import { useState } from "react";
@@ -17,6 +12,7 @@ export default function AuthScreen() {
   const [isRegister, setIsRegister] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
 
   const handleSubmit = async (e) => {
@@ -29,10 +25,21 @@ export default function AuthScreen() {
     }
 
     if (isRegister) {
+      if (password.length < 6) {
+        setError("Mật khẩu phải có ít nhất 6 ký tự");
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError("Xác nhận mật khẩu không khớp");
+        return;
+      }
+
       const res = await register(username.trim(), password);
       if (res.success) {
         alert("Đăng ký thành công! Hãy đăng nhập.");
         setIsRegister(false);
+        setPassword("");
+        setConfirmPassword("");
       } else {
         setError(res.error);
       }
@@ -55,7 +62,7 @@ export default function AuthScreen() {
             type="text"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            style={{ width: "100%", padding: 8, marginTop: 4 }}
+            style={{ width: "100%", padding: 8, marginTop: 4, boxSizing: "border-box" }}
           />
         </div>
         <div style={{ marginBottom: 12 }}>
@@ -64,16 +71,32 @@ export default function AuthScreen() {
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            style={{ width: "100%", padding: 8, marginTop: 4 }}
+            style={{ width: "100%", padding: 8, marginTop: 4, boxSizing: "border-box" }}
           />
         </div>
+        {isRegister && (
+          <div style={{ marginBottom: 12 }}>
+            <label>Xác nhận mật khẩu:</label>
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              style={{ width: "100%", padding: 8, marginTop: 4, boxSizing: "border-box" }}
+            />
+          </div>
+        )}
         <button type="submit" disabled={loading} style={{ width: "100%", padding: 10, cursor: "pointer" }}>
           {loading ? "Đang xử lý..." : isRegister ? "Tạo tài khoản" : "Đăng nhập"}
         </button>
       </form>
       <div style={{ marginTop: 16, textAlign: "center" }}>
         <button
-          onClick={() => { setIsRegister(!isRegister); setError(""); }}
+          type="button"
+          onClick={() => {
+            setIsRegister(!isRegister);
+            setConfirmPassword("");
+            setError("");
+          }}
           style={{ background: "none", border: "none", color: "blue", cursor: "pointer" }}
         >
           {isRegister ? "Đã có tài khoản? Đăng nhập ngay" : "Chưa có tài khoản? Đăng ký tại đây"}
