@@ -11,9 +11,18 @@ export default function ChatWindow({
   onOpenGroupSettings,
 }) {
   const { socket } = useSocket();
+
   const [messages, setMessages] = useState([]);
+  const [replyTo, setReplyTo] = useState(null);
+  const [editingMessage, setEditingMessage] = useState(null);
 
   const roomId = room?._id;
+
+  // Xóa trạng thái reply/edit khi chuyển phòng
+  useEffect(() => {
+    setReplyTo(null);
+    setEditingMessage(null);
+  }, [roomId]);
 
   useEffect(() => {
     if (!roomId || !socket) {
@@ -21,12 +30,10 @@ export default function ChatWindow({
       return;
     }
 
-    // Xóa tin nhắn của phòng trước khi chuyển phòng
     setMessages([]);
 
     // 1. Nhận lịch sử tin nhắn
-      const handleLoadHistory = ({ roomId: eventRoomId, messages: history }) => {
-      // Bỏ qua lịch sử của phòng không còn được mở
+    const handleLoadHistory = ({ roomId: eventRoomId, messages: history }) => {
       if (String(eventRoomId) !== String(roomId)) return;
 
       const historyMessages = Array.isArray(history) ? history : [];
@@ -38,7 +45,6 @@ export default function ChatWindow({
           messageMap.set(String(msg._id), msg);
         });
 
-        // Giữ tin nhắn mới nhận trong lúc tải lịch sử
         prev.forEach((msg) => {
           if (!messageMap.has(String(msg._id))) {
             messageMap.set(String(msg._id), msg);
@@ -55,19 +61,18 @@ export default function ChatWindow({
 
     // 2. Nhận tin nhắn mới
     const handleReceiveMessage = (newMsg) => {
-    // Chỉ nhận tin nhắn thuộc phòng đang mở
-    if (String(newMsg.roomID) !== String(roomId)) return;
+      if (String(newMsg.roomID) !== String(roomId)) return;
 
-    setMessages((prev) => {
-      const exists = prev.some(
-        (msg) => msg._id === newMsg._id
-      );
+      setMessages((prev) => {
+        const exists = prev.some(
+          (msg) => String(msg._id) === String(newMsg._id)
+        );
 
-      if (exists) return prev;
+        if (exists) return prev;
 
-      return [...prev, newMsg];
-    });
-  };
+        return [...prev, newMsg];
+      });
+    };
 
     // 3. Nhận sự kiện chỉnh sửa tin nhắn
     const handleMessageEdited = ({
@@ -76,17 +81,12 @@ export default function ChatWindow({
       editedAt,
       roomId: eventRoomId,
     }) => {
-      if (eventRoomId && eventRoomId !== roomId) return;
+      if (String(eventRoomId) !== String(roomId)) return;
 
       setMessages((prev) =>
         prev.map((msg) =>
-          msg._id === messageId
-            ? {
-                ...msg,
-                text: newText,
-                edited: true,
-                editedAt,
-              }
+          String(msg._id) === String(messageId)
+            ? { ...msg, text: newText, edited: true, editedAt }
             : msg
         )
       );
@@ -97,17 +97,12 @@ export default function ChatWindow({
       messageId,
       roomId: eventRoomId,
     }) => {
-      if (eventRoomId && eventRoomId !== roomId) return;
+      if (String(eventRoomId) !== String(roomId)) return;
 
       setMessages((prev) =>
         prev.map((msg) =>
-          msg._id === messageId
-            ? {
-                ...msg,
-                deleted: true,
-                text: "",
-                image: null,
-              }
+          String(msg._id) === String(messageId)
+            ? { ...msg, deleted: true, text: "", image: null }
             : msg
         )
       );
@@ -119,31 +114,25 @@ export default function ChatWindow({
       reactions,
       roomId: eventRoomId,
     }) => {
-      if (eventRoomId && eventRoomId !== roomId) return;
+      if (String(eventRoomId) !== String(roomId)) return;
 
       setMessages((prev) =>
         prev.map((msg) =>
-          msg._id === messageId
-            ? {
-                ...msg,
-                reactions,
-              }
+          String(msg._id) === String(messageId)
+            ? { ...msg, reactions }
             : msg
         )
       );
     };
 
-    // Đăng ký listener trước khi yêu cầu tải lịch sử
     socket.on("load_history", handleLoadHistory);
     socket.on("receive_message", handleReceiveMessage);
     socket.on("message_edited", handleMessageEdited);
     socket.on("message_deleted", handleMessageDeleted);
     socket.on("reaction_update", handleReactionUpdate);
 
-    // Tham gia phòng chat
     socket.emit("join_room", { roomId });
 
-    // Hủy listener và rời phòng khi đổi phòng hoặc component bị unmount
     return () => {
       socket.emit("leave_room", { roomId });
 
@@ -155,15 +144,85 @@ export default function ChatWindow({
     };
   }, [roomId, socket]);
 
-  // Gửi tin nhắn
-  const handleSendMessage = (text, image, replyTo) => {
+  // Gửi tin nhắn mới
+  const handleSendMessage = (text, image, reply) => {
     if (!socket || !roomId) return;
+
+    // Chỉ gửi đúng cấu trúc replyTo mà Message model yêu cầu
+    const replyData = reply
+      ? {
+          _id: String(reply._id),
+          sender: reply.sender || "",
+          text: reply.text || "",
+          image: reply.image || null,
+        }
+      : null;
 
     socket.emit("send_message", {
       roomId,
       text,
       image,
-      replyTo,
+      replyTo: replyData,
+    });
+  };
+
+  // Bắt đầu trả lời một tin nhắn
+  const handleReply = (msg) => {
+    setEditingMessage(null);
+
+    setReplyTo({
+      _id: String(msg._id),
+      sender: msg.sender || "",
+      text: msg.text || "",
+      image: msg.image || null,
+    });
+  };
+
+  // Hủy trả lời
+  const handleCancelReply = () => {
+    setReplyTo(null);
+  };
+
+  // Bắt đầu chỉnh sửa tin nhắn
+  const handleEdit = (msg) => {
+    setReplyTo(null);
+    setEditingMessage(msg);
+  };
+
+  // Gửi yêu cầu chỉnh sửa đến server
+  const handleEditMessage = (messageId, newText) => {
+    if (!socket || !roomId || !newText.trim()) return;
+
+    socket.emit("edit_message", {
+      messageId,
+      roomId,
+      newText,
+    });
+  };
+
+  // Hủy chỉnh sửa
+  const handleCancelEdit = () => {
+    setEditingMessage(null);
+  };
+
+  // Thu hồi tin nhắn
+  const handleDelete = (msg) => {
+    if (!socket || !roomId) return;
+
+    socket.emit("delete_message", {
+      messageId: msg._id,
+      roomId,
+    });
+  };
+
+  // Thêm hoặc bỏ reaction
+  const handleReact = (msg, emoji) => {
+    if (!socket || !roomId) return;
+
+    socket.emit("react_message", {
+      messageId: msg._id,
+      roomId,
+      emoji,
     });
   };
 
@@ -232,12 +291,21 @@ export default function ChatWindow({
         <MessageList
           messages={messages}
           currentUserId={currentUserId}
+          onReply={handleReply}
+          onEdit={handleEdit}
+          onDelete={handleDelete}
+          onReact={handleReact}
         />
       </main>
 
       <footer className="chat-input-area">
         <MessageInput
           onSendMessage={handleSendMessage}
+          replyTo={replyTo}
+          onCancelReply={handleCancelReply}
+          editingMessage={editingMessage}
+          onEditMessage={handleEditMessage}
+          onCancelEdit={handleCancelEdit}
         />
       </footer>
     </div>

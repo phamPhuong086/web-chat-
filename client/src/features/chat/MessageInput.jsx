@@ -1,11 +1,14 @@
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import EmojiPicker from "emoji-picker-react";
 
 export default function MessageInput({
   onSendMessage,
   replyTo,
   onCancelReply,
+  editingMessage,
+  onEditMessage,
+  onCancelEdit,
 }) {
   const [text, setText] = useState("");
   const [image, setImage] = useState(null);
@@ -13,13 +16,20 @@ export default function MessageInput({
 
   const fileInputRef = useRef(null);
 
-  const handleSend = (e) => {
-    e.preventDefault();
+  // Khi chọn tin nhắn cần sửa, đưa nội dung vào ô nhập
+  useEffect(() => {
+    if (editingMessage) {
+      setText(editingMessage.text || "");
+      setImage(null);
+      setShowEmoji(false);
 
-    if (!text.trim() && !image) return;
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    }
+  }, [editingMessage]);
 
-    onSendMessage(text.trim(), image, replyTo);
-
+  const resetInput = () => {
     setText("");
     setImage(null);
     setShowEmoji(false);
@@ -27,7 +37,27 @@ export default function MessageInput({
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
+  };
 
+  const handleSend = (e) => {
+    e.preventDefault();
+
+    const trimmedText = text.trim();
+
+    if (editingMessage) {
+      if (!trimmedText) return;
+
+      onEditMessage?.(editingMessage._id, trimmedText);
+      resetInput();
+      onCancelEdit?.();
+      return;
+    }
+
+    if (!trimmedText && !image) return;
+
+    onSendMessage(trimmedText, image, replyTo);
+
+    resetInput();
     onCancelReply?.();
   };
 
@@ -64,9 +94,32 @@ export default function MessageInput({
     reader.readAsDataURL(file);
   };
 
+  const handleCancelEdit = () => {
+    resetInput();
+    onCancelEdit?.();
+  };
+
   return (
     <div className="message-input-container">
-      {replyTo && (
+      {editingMessage && (
+        <div className="reply-preview">
+          <div>
+            <strong>Đang chỉnh sửa tin nhắn</strong>
+            <p>{editingMessage.text}</p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCancelEdit}
+            className="cancel-reply-btn"
+            title="Hủy chỉnh sửa"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {!editingMessage && replyTo && (
         <div className="reply-preview">
           <div>
             <strong>Đang trả lời {replyTo.sender}</strong>
@@ -83,7 +136,7 @@ export default function MessageInput({
         </div>
       )}
 
-      {image && (
+      {!editingMessage && image && (
         <div className="image-preview">
           <img src={image} alt="Ảnh xem trước" />
 
@@ -91,6 +144,7 @@ export default function MessageInput({
             type="button"
             onClick={() => {
               setImage(null);
+
               if (fileInputRef.current) {
                 fileInputRef.current.value = "";
               }
@@ -117,17 +171,20 @@ export default function MessageInput({
           type="file"
           accept="image/*"
           hidden
+          disabled={!!editingMessage}
           onChange={handleImageChange}
         />
 
-        <button
-          type="button"
-          className="input-tool-btn"
-          title="Chọn ảnh"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          📎
-        </button>
+        {!editingMessage && (
+          <button
+            type="button"
+            className="input-tool-btn"
+            title="Chọn ảnh"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            📎
+          </button>
+        )}
 
         <button
           type="button"
@@ -140,7 +197,11 @@ export default function MessageInput({
 
         <textarea
           className="message-textarea"
-          placeholder="Nhập tin nhắn..."
+          placeholder={
+            editingMessage
+              ? "Chỉnh sửa tin nhắn..."
+              : "Nhập tin nhắn..."
+          }
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -152,7 +213,7 @@ export default function MessageInput({
           className="message-send-btn"
           disabled={!text.trim() && !image}
         >
-          Gửi
+          {editingMessage ? "Lưu" : "Gửi"}
         </button>
       </form>
     </div>

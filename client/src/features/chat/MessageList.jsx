@@ -1,8 +1,10 @@
 
 import { useEffect, useRef } from "react";
 
+const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢"];
+
 export default function MessageList({
-  messages,
+  messages = [],
   currentUserId,
   onReply,
   onEdit,
@@ -26,6 +28,20 @@ export default function MessageList({
     });
   };
 
+  // Hỗ trợ cả dữ liệu Map và Object từ MongoDB/Socket.IO
+  const getReactions = (reactions) => {
+    if (!reactions) return [];
+
+    const entries =
+      reactions instanceof Map
+        ? Array.from(reactions.entries())
+        : Object.entries(reactions);
+
+    return entries.filter(
+      ([, users]) => Array.isArray(users) && users.length > 0
+    );
+  };
+
   if (messages.length === 0) {
     return (
       <div className="message-empty">
@@ -40,7 +56,10 @@ export default function MessageList({
   return (
     <div className="message-list">
       {messages.map((msg) => {
-        const isMe = String(msg.senderId) === String(currentUserId);
+        const isMe =
+          String(msg.senderId) === String(currentUserId);
+
+        const reactions = getReactions(msg.reactions);
 
         return (
           <div
@@ -63,11 +82,14 @@ export default function MessageList({
                   </em>
                 ) : (
                   <>
-                    {msg.replyTo && (
+                    {msg.replyTo?._id && (
                       <div className="message-reply">
-                        <strong>{msg.replyTo.sender}</strong>
+                        <strong>
+                          {msg.replyTo.sender || "Người dùng"}
+                        </strong>
                         <p>
-                          {msg.replyTo.text || "Hình ảnh"}
+                          {msg.replyTo.text ||
+                            (msg.replyTo.image ? "Hình ảnh" : "Tin nhắn")}
                         </p>
                       </div>
                     )}
@@ -97,8 +119,88 @@ export default function MessageList({
 
               <div className="message-meta">
                 <span>{formatTime(msg.createdAt)}</span>
-                {msg.edited && <span> · Đã chỉnh sửa</span>}
+                {msg.edited && !msg.deleted && (
+                  <span> · Đã chỉnh sửa</span>
+                )}
               </div>
+
+              {!msg.deleted && (
+                <>
+                  <div className="message-actions">
+                    <button
+                      type="button"
+                      title="Trả lời"
+                      onClick={() => onReply?.(msg)}
+                    >
+                      ↩️
+                    </button>
+
+                    {isMe && (
+                      <>
+                        {msg.text && (
+                          <button
+                            type="button"
+                            title="Chỉnh sửa"
+                            onClick={() => onEdit?.(msg)}
+                          >
+                            ✏️
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          title="Thu hồi"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                "Bạn có chắc muốn thu hồi tin nhắn này?"
+                              )
+                            ) {
+                              onDelete?.(msg);
+                            }
+                          }}
+                        >
+                          🗑️
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="message-reactions">
+                    {reactions.map(([emoji, users]) => (
+                      <button
+                        type="button"
+                        key={emoji}
+                        className={
+                          users.some(
+                            (id) =>
+                              String(id) === String(currentUserId)
+                          )
+                            ? "reaction-btn reaction-active"
+                            : "reaction-btn"
+                        }
+                        title={`${users.length} lượt thả`}
+                        onClick={() => onReact?.(msg, emoji)}
+                      >
+                        {emoji} {users.length}
+                      </button>
+                    ))}
+
+                    <div className="quick-reactions">
+                      {QUICK_REACTIONS.map((emoji) => (
+                        <button
+                          type="button"
+                          key={emoji}
+                          title={`Thả ${emoji}`}
+                          onClick={() => onReact?.(msg, emoji)}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         );
