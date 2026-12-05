@@ -1,4 +1,3 @@
-
 import { useState, useEffect } from "react";
 import { useSocket } from "../../context/SocketContext";
 import MessageList from "./MessageList";
@@ -131,10 +130,17 @@ export default function ChatWindow({
     socket.on("message_deleted", handleMessageDeleted);
     socket.on("reaction_update", handleReactionUpdate);
 
-    socket.emit("join_room", { roomId });
+    const joinRoom = () => socket.emit("join_room", { roomId });
+    socket.on("connect", joinRoom);
+    if (socket.connected) {
+      joinRoom();
+    }
 
     return () => {
-      socket.emit("leave_room", { roomId });
+      socket.off("connect", joinRoom);
+      if (socket.connected) {
+        socket.emit("leave_room", { roomId });
+      }
 
       socket.off("load_history", handleLoadHistory);
       socket.off("receive_message", handleReceiveMessage);
