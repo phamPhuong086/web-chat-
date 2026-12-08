@@ -1,17 +1,11 @@
 /**
  * @file MessageInput.jsx
- * @description Khung soạn thảo tin nhắn: nhập text, chọn ảnh đính kèm, chọn emoji
+ * @description Khung soạn thảo tin nhắn: nhập text, chọn ảnh đính kèm
  * @assigned_to Thành viên B
- * 
- * CẦN THÊM GÌ:
- * - Input text, bấm Enter gửi tin nhắn (Shift+Enter xuống dòng).
- * - Nút chọn ảnh từ máy tính (convert sang Base64 hoặc upload URL).
- * - Nút bật mở Emoji Picker (emoji-picker-react).
- * - Hiển thị preview ảnh trước khi bấm gửi.
- * - Gọi onSendMessage(text, image, replyTo).
  */
 
 import { useState } from "react";
+import { ImagePlus, Send, X } from "lucide-react";
 
 export default function MessageInput({ onSendMessage, replyTo, onCancelReply }) {
   const [text, setText] = useState("");
@@ -37,22 +31,34 @@ export default function MessageInput({ onSendMessage, replyTo, onCancelReply }) 
   };
 
   return (
-    <div style={{ borderTop: "1px solid #ddd", padding: 12, background: "#fff" }}>
+    <div className="a-chat-input-bar">
       {replyTo && (
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, background: "#f0f0f0", padding: 6, marginBottom: 8, borderRadius: 4 }}>
-          <span>Đang trả lời <strong>{replyTo.sender}</strong>: {replyTo.text}</span>
-          <button onClick={onCancelReply} style={{ border: "none", background: "none", cursor: "pointer" }}>✕</button>
+        <div className="a-reply-banner">
+          <span>
+            Đang trả lời <strong>{replyTo.sender}</strong>: {replyTo.text}
+          </span>
+          <button
+            type="button"
+            className="a-icon-btn"
+            style={{ width: 24, height: 24 }}
+            onClick={onCancelReply}
+            title="Hủy trả lời"
+          >
+            <X size={13} />
+          </button>
         </div>
       )}
 
       {image && (
-        <div style={{ position: "relative", display: "inline-block", marginBottom: 8 }}>
-          <img src={image} alt="preview" style={{ height: 60, borderRadius: 4 }} />
+        <div className="a-img-preview-wrap">
+          <img src={image} alt="preview" className="a-img-preview" />
           <button
+            type="button"
+            className="a-img-remove-btn"
             onClick={() => setImage(null)}
-            style={{ position: "absolute", top: -5, right: -5, background: "red", color: "white", borderRadius: "50%", border: "none", width: 20, height: 20, cursor: "pointer" }}
+            title="Xóa ảnh"
           >
-            ✕
+            <X size={13} />
           </button>
         </div>
       )}
@@ -65,17 +71,24 @@ export default function MessageInput({ onSendMessage, replyTo, onCancelReply }) 
           style={{ display: "none" }}
           onChange={handleImageChange}
         />
-        <label htmlFor="chat-image-input" style={{ cursor: "pointer", padding: "8px 12px", background: "#f3f4f6", borderRadius: 4 }}>
-          📷
+        <label
+          htmlFor="chat-image-input"
+          className="a-icon-btn"
+          style={{ width: 38, height: 38 }}
+          title="Đính kèm ảnh"
+        >
+          <ImagePlus size={18} />
         </label>
         <input
           type="text"
+          className="a-input"
           placeholder="Nhập tin nhắn..."
           value={text}
           onChange={(e) => setText(e.target.value)}
-          style={{ flex: 1, padding: 10, borderRadius: 4, border: "1px solid #ccc" }}
+          style={{ flex: 1, padding: "10px 14px" }}
         />
-        <button type="submit" style={{ padding: "10px 20px", background: "#4f46e5", color: "white", border: "none", borderRadius: 4, cursor: "pointer" }}>
+        <button type="submit" className="a-btn a-btn-primary" style={{ padding: "10px 18px" }}>
+          <Send size={15} />
           Gửi
         </button>
       </form>

@@ -5,11 +5,26 @@
  */
 
 import { useState, useEffect } from "react";
+import {
+  User,
+  KeyRound,
+  X,
+  Image as ImageIcon,
+  FileText,
+  Calendar,
+  Sparkles,
+  Plus,
+  Save,
+  Lock,
+  ShieldCheck,
+  AlertCircle,
+  CheckCircle2,
+} from "lucide-react";
 import api from "../../config/api";
 import { useAuth } from "../../context/AuthContext";
 
 export default function ProfileModal({ isOpen, onClose }) {
-  const { updateUser } = useAuth();
+  const { user, updateUser } = useAuth();
   const [activeTab, setActiveTab] = useState("profile");
   const [profile, setProfile] = useState({ bio: "", hobbies: [], birthday: "", avatar: "" });
   const [hobbyInput, setHobbyInput] = useState("");
@@ -125,223 +140,245 @@ export default function ProfileModal({ isOpen, onClose }) {
   };
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <div style={{ background: "#fff", padding: 24, borderRadius: 8, width: 420, maxHeight: "90vh", overflowY: "auto" }}>
-        <h3 style={{ margin: "0 0 12px 0", fontSize: 18 }}>Hồ Sơ Cá Nhân</h3>
-
-        {/* Tabs chuyển giữa Thông tin và Đổi mật khẩu */}
-        <div style={{ display: "flex", gap: 8, marginBottom: 16, borderBottom: "1px solid #e5e7eb", paddingBottom: 8 }}>
-          <button
-            type="button"
-            onClick={() => setActiveTab("profile")}
-            style={{
-              padding: "6px 12px",
-              fontSize: 13,
-              cursor: "pointer",
-              border: "none",
-              borderRadius: 4,
-              background: activeTab === "profile" ? "#4f46e5" : "#f3f4f6",
-              color: activeTab === "profile" ? "#fff" : "#374151",
-              fontWeight: 600,
-            }}
-          >
-            Thông tin cá nhân
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("password");
-              setPasswordError("");
-              setPasswordSuccess("");
-            }}
-            style={{
-              padding: "6px 12px",
-              fontSize: 13,
-              cursor: "pointer",
-              border: "none",
-              borderRadius: 4,
-              background: activeTab === "password" ? "#4f46e5" : "#f3f4f6",
-              color: activeTab === "password" ? "#fff" : "#374151",
-              fontWeight: 600,
-            }}
-          >
-            Đổi mật khẩu
+    <div className="a-modal-backdrop" onClick={onClose}>
+      <div className="a-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="a-modal-header">
+          <h3 className="a-modal-title">
+            <User size={18} color="#4f46e5" />
+            Hồ Sơ Cá Nhân
+          </h3>
+          <button type="button" className="a-icon-btn" onClick={onClose} title="Đóng">
+            <X size={16} />
           </button>
         </div>
 
-        {activeTab === "profile" ? (
-          fetching ? (
-            <p style={{ textAlign: "center", color: "#888" }}>Đang tải thông tin...</p>
-          ) : (
-            <form onSubmit={handleSave}>
-              <div style={{ marginBottom: 12 }}>
-                <label style={{ fontSize: 13, fontWeight: 600 }}>Ảnh đại diện (URL ảnh):</label>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
-                  {profile.avatar && (
-                    <img
-                      src={profile.avatar}
-                      alt="Avatar preview"
-                      style={{ width: 40, height: 40, borderRadius: "50%", objectFit: "cover", border: "1px solid #e5e7eb", flexShrink: 0 }}
-                      onError={(e) => { e.currentTarget.style.display = "none"; }}
-                    />
-                  )}
+        <div className="a-modal-body a-scroll">
+          {/* Tabs chuyển giữa Thông tin và Đổi mật khẩu */}
+          <div className="a-segmented">
+            <button
+              type="button"
+              className={`a-segmented-btn ${activeTab === "profile" ? "active" : ""}`}
+              onClick={() => setActiveTab("profile")}
+            >
+              <User size={14} />
+              Thông tin cá nhân
+            </button>
+            <button
+              type="button"
+              className={`a-segmented-btn ${activeTab === "password" ? "active" : ""}`}
+              onClick={() => {
+                setActiveTab("password");
+                setPasswordError("");
+                setPasswordSuccess("");
+              }}
+            >
+              <KeyRound size={14} />
+              Đổi mật khẩu
+            </button>
+          </div>
+
+          {activeTab === "profile" ? (
+            fetching ? (
+              <div className="a-empty">Đang tải thông tin...</div>
+            ) : (
+              <form id="a-profile-form" onSubmit={handleSave}>
+                <div className="a-profile-banner">
+                  <div className="a-avatar a-avatar-lg">
+                    {profile.avatar ? (
+                      <img
+                        src={profile.avatar}
+                        alt="Avatar"
+                        onError={(e) => { e.currentTarget.style.display = "none"; }}
+                      />
+                    ) : (
+                      (user?.username || "U").charAt(0).toUpperCase()
+                    )}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="a-user-name" style={{ fontSize: 15 }}>{user?.username}</div>
+                    <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                      Cập nhật ảnh đại diện và thông tin giới thiệu của bạn
+                    </div>
+                  </div>
+                </div>
+
+                <div className="a-field">
+                  <label className="a-label">
+                    <ImageIcon size={14} />
+                    Ảnh đại diện (URL ảnh)
+                  </label>
                   <input
                     type="text"
+                    className="a-input"
                     placeholder="https://example.com/avatar.png"
                     value={profile.avatar}
                     onChange={(e) => setProfile({ ...profile, avatar: e.target.value })}
-                    style={{ width: "100%", padding: 8, boxSizing: "border-box" }}
                   />
                 </div>
-              </div>
 
-              <div style={{ marginBottom: 12 }}>
-                <label style={{ fontSize: 13, fontWeight: 600 }}>Tiểu sử (Bio):</label>
-                <textarea
-                  rows={3}
-                  placeholder="Giới thiệu đôi nét về bản thân..."
-                  value={profile.bio}
-                  onChange={(e) => setProfile({ ...profile, bio: e.target.value })}
-                  style={{ width: "100%", padding: 8, marginTop: 4, boxSizing: "border-box" }}
-                />
-              </div>
+                <div className="a-field">
+                  <label className="a-label">
+                    <FileText size={14} />
+                    Tiểu sử (Bio)
+                  </label>
+                  <textarea
+                    rows={3}
+                    className="a-textarea"
+                    placeholder="Giới thiệu đôi nét về bản thân..."
+                    value={profile.bio}
+                    onChange={(e) => setProfile({ ...profile, bio: e.target.value })}
+                  />
+                </div>
 
-              <div style={{ marginBottom: 12 }}>
-                <label style={{ fontSize: 13, fontWeight: 600 }}>Ngày sinh:</label>
-                <input
-                  type="date"
-                  value={profile.birthday}
-                  onChange={(e) => setProfile({ ...profile, birthday: e.target.value })}
-                  style={{ width: "100%", padding: 8, marginTop: 4, boxSizing: "border-box" }}
-                />
-              </div>
-
-              <div style={{ marginBottom: 12 }}>
-                <label style={{ fontSize: 13, fontWeight: 600 }}>Sở thích:</label>
-                <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+                <div className="a-field">
+                  <label className="a-label">
+                    <Calendar size={14} />
+                    Ngày sinh
+                  </label>
                   <input
-                    type="text"
-                    placeholder="VD: Đọc sách, Chơi game, Du lịch..."
-                    value={hobbyInput}
-                    onChange={(e) => setHobbyInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleAddHobby();
-                      }
-                    }}
-                    style={{ flex: 1, padding: 8, boxSizing: "border-box" }}
+                    type="date"
+                    className="a-input"
+                    value={profile.birthday}
+                    onChange={(e) => setProfile({ ...profile, birthday: e.target.value })}
                   />
-                  <button
-                    type="button"
-                    onClick={handleAddHobby}
-                    style={{ padding: "8px 12px", background: "#f3f4f6", border: "1px solid #d1d5db", cursor: "pointer" }}
-                  >
-                    + Thêm
-                  </button>
                 </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-                  {profile.hobbies.length === 0 ? (
-                    <span style={{ fontSize: 12, color: "#9ca3af" }}>Chưa có sở thích nào</span>
-                  ) : (
-                    profile.hobbies.map((hobby) => (
-                      <span
-                        key={hobby}
-                        style={{
-                          background: "#e0e7ff",
-                          color: "#3730a3",
-                          padding: "3px 8px",
-                          borderRadius: 12,
-                          fontSize: 12,
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                        }}
-                      >
-                        {hobby}
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveHobby(hobby)}
-                          style={{ border: "none", background: "none", cursor: "pointer", color: "#4338ca", padding: 0, fontWeight: "bold" }}
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ))
-                  )}
+
+                <div className="a-field" style={{ marginBottom: 4 }}>
+                  <label className="a-label">
+                    <Sparkles size={14} />
+                    Sở thích
+                  </label>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <input
+                      type="text"
+                      className="a-input"
+                      placeholder="VD: Đọc sách, Chơi game, Du lịch..."
+                      value={hobbyInput}
+                      onChange={(e) => setHobbyInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddHobby();
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="a-btn a-btn-secondary"
+                      onClick={handleAddHobby}
+                    >
+                      <Plus size={15} />
+                      Thêm
+                    </button>
+                  </div>
+                  <div className="a-tags">
+                    {profile.hobbies.length === 0 ? (
+                      <span style={{ fontSize: 12, color: "#94a3b8" }}>Chưa có sở thích nào</span>
+                    ) : (
+                      profile.hobbies.map((hobby) => (
+                        <span key={hobby} className="a-tag">
+                          {hobby}
+                          <button
+                            type="button"
+                            className="a-tag-remove"
+                            onClick={() => handleRemoveHobby(hobby)}
+                            title="Xóa sở thích"
+                          >
+                            <X size={13} />
+                          </button>
+                        </span>
+                      ))
+                    )}
+                  </div>
                 </div>
+              </form>
+            )
+          ) : (
+            <form id="a-password-form" onSubmit={handleChangePassword}>
+              {passwordError && (
+                <div className="a-alert a-alert-error">
+                  <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                  <span>{passwordError}</span>
+                </div>
+              )}
+              {passwordSuccess && (
+                <div className="a-alert a-alert-success">
+                  <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
+                  <span>{passwordSuccess}</span>
+                </div>
+              )}
+
+              <div className="a-field">
+                <label className="a-label">
+                  <Lock size={14} />
+                  Mật khẩu hiện tại
+                </label>
+                <input
+                  type="password"
+                  className="a-input"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  required
+                />
               </div>
 
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
-                <button type="button" onClick={onClose} style={{ padding: "8px 16px", cursor: "pointer" }}>
-                  Đóng
-                </button>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  style={{ padding: "8px 16px", background: "#4f46e5", color: "#fff", border: "none", cursor: "pointer" }}
-                >
-                  {loading ? "Đang lưu..." : "Lưu thay đổi"}
-                </button>
+              <div className="a-field">
+                <label className="a-label">
+                  <KeyRound size={14} />
+                  Mật khẩu mới (tối thiểu 6 ký tự)
+                </label>
+                <input
+                  type="password"
+                  className="a-input"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="a-field" style={{ marginBottom: 4 }}>
+                <label className="a-label">
+                  <ShieldCheck size={14} />
+                  Xác nhận mật khẩu mới
+                </label>
+                <input
+                  type="password"
+                  className="a-input"
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  required
+                />
               </div>
             </form>
-          )
-        ) : (
-          <form onSubmit={handleChangePassword}>
-            {passwordError && (
-              <p style={{ color: "#dc2626", background: "#fee2e2", padding: 8, borderRadius: 4, fontSize: 13, marginTop: 0 }}>
-                {passwordError}
-              </p>
-            )}
-            {passwordSuccess && (
-              <p style={{ color: "#15803d", background: "#dcfce7", padding: 8, borderRadius: 4, fontSize: 13, marginTop: 0 }}>
-                {passwordSuccess}
-              </p>
-            )}
-            <div style={{ marginBottom: 12 }}>
-              <label style={{ fontSize: 13, fontWeight: 600 }}>Mật khẩu hiện tại:</label>
-              <input
-                type="password"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                style={{ width: "100%", padding: 8, marginTop: 4, boxSizing: "border-box" }}
-                required
-              />
-            </div>
-            <div style={{ marginBottom: 12 }}>
-              <label style={{ fontSize: 13, fontWeight: 600 }}>Mật khẩu mới (tối thiểu 6 ký tự):</label>
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                style={{ width: "100%", padding: 8, marginTop: 4, boxSizing: "border-box" }}
-                required
-              />
-            </div>
-            <div style={{ marginBottom: 12 }}>
-              <label style={{ fontSize: 13, fontWeight: 600 }}>Xác nhận mật khẩu mới:</label>
-              <input
-                type="password"
-                value={confirmNewPassword}
-                onChange={(e) => setConfirmNewPassword(e.target.value)}
-                style={{ width: "100%", padding: 8, marginTop: 4, boxSizing: "border-box" }}
-                required
-              />
-            </div>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
-              <button type="button" onClick={onClose} style={{ padding: "8px 16px", cursor: "pointer" }}>
-                Đóng
-              </button>
-              <button
-                type="submit"
-                disabled={passwordLoading}
-                style={{ padding: "8px 16px", background: "#4f46e5", color: "#fff", border: "none", cursor: "pointer" }}
-              >
-                {passwordLoading ? "Đang cập nhật..." : "Đổi mật khẩu"}
-              </button>
-            </div>
-          </form>
-        )}
+          )}
+        </div>
+
+        <div className="a-modal-footer">
+          <button type="button" className="a-btn a-btn-secondary" onClick={onClose}>
+            Đóng
+          </button>
+          {activeTab === "profile" ? (
+            <button
+              type="submit"
+              form="a-profile-form"
+              disabled={loading || fetching}
+              className="a-btn a-btn-primary"
+            >
+              <Save size={15} />
+              {loading ? "Đang lưu..." : "Lưu thay đổi"}
+            </button>
+          ) : (
+            <button
+              type="submit"
+              form="a-password-form"
+              disabled={passwordLoading}
+              className="a-btn a-btn-primary"
+            >
+              <KeyRound size={15} />
+              {passwordLoading ? "Đang cập nhật..." : "Đổi mật khẩu"}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -5,6 +5,14 @@
  */
 
 import { useState, useEffect } from "react";
+import {
+  MessageSquare,
+  MessageSquarePlus,
+  Users,
+  Search,
+  X,
+  Send,
+} from "lucide-react";
 import api from "../../config/api";
 
 export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, onOpenCreateGroup }) {
@@ -21,7 +29,6 @@ export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, 
       setLoading(true);
       const res = await api.get("/rooms");
       setRooms(res.data || []);
-      // Nếu chưa chọn phòng và đã có danh sách, có thể chọn phòng đầu tiên
       if (!selectedRoomId && res.data && res.data.length > 0) {
         onSelectRoom(res.data[0]);
       }
@@ -59,7 +66,6 @@ export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, 
         memberIds: [targetUserId],
       });
       const room = res.data;
-      // Cập nhật lại danh sách nếu phòng chưa có trong list
       setRooms((prev) => {
         const exists = prev.some((r) => r._id === room._id);
         return exists ? prev : [room, ...prev];
@@ -74,149 +80,193 @@ export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, 
   };
 
   return (
-    <div style={{ width: 300, borderRight: "1px solid #e5e7eb", display: "flex", flexDirection: "column", height: "100%", background: "#fff" }}>
+    <div className="a-panel">
       {/* Header Danh sách phòng */}
-      <div style={{ padding: 14, borderBottom: "1px solid #e5e7eb", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <strong style={{ fontSize: 16 }}>Hội Thoại</strong>
-        <div style={{ display: "flex", gap: 6 }}>
+      <div className="a-panel-header">
+        <h4 className="a-panel-title">
+          <MessageSquare size={16} color="#4f46e5" />
+          Hội Thoại
+        </h4>
+        <div className="a-icon-actions">
           <button
+            type="button"
+            className="a-btn a-btn-secondary a-btn-sm"
             onClick={() => setShowDirectChatModal(true)}
             title="Nhắn tin với người dùng mới"
-            style={{ padding: "4px 8px", fontSize: 12, cursor: "pointer", background: "#f3f4f6", border: "1px solid #d1d5db" }}
           >
-            + 1-1
+            <MessageSquarePlus size={14} />
+            1-1
           </button>
           <button
+            type="button"
+            className="a-btn a-btn-primary a-btn-sm"
             onClick={onOpenCreateGroup}
             title="Tạo nhóm chat mới"
-            style={{ padding: "4px 8px", fontSize: 12, cursor: "pointer", background: "#4f46e5", color: "#fff", border: "none" }}
           >
-            + Nhóm
+            <Users size={14} />
+            Nhóm
           </button>
         </div>
       </div>
 
       {/* Danh sách phòng */}
-      <div style={{ flex: 1, overflowY: "auto" }}>
+      <div className="a-panel-body a-scroll">
         {loading ? (
-          <p style={{ padding: 16, color: "#888", fontSize: 14, textAlign: "center" }}>Đang tải danh sách...</p>
+          <div className="a-empty">Đang tải danh sách hội thoại...</div>
         ) : rooms.length === 0 ? (
-          <div style={{ padding: 20, textAlign: "center", color: "#888" }}>
-            <p style={{ margin: "0 0 10px 0", fontSize: 14 }}>Chưa có cuộc trò chuyện nào.</p>
+          <div className="a-empty">
+            <div className="a-empty-icon">
+              <MessageSquare size={22} />
+            </div>
+            <span>Chưa có cuộc trò chuyện nào.</span>
             <button
+              type="button"
+              className="a-btn a-btn-primary a-btn-sm"
               onClick={() => setShowDirectChatModal(true)}
-              style={{ fontSize: 13, padding: "6px 12px", background: "#4f46e5", color: "#fff", border: "none" }}
             >
+              <MessageSquarePlus size={14} />
               Bắt đầu trò chuyện
             </button>
           </div>
         ) : (
-          rooms.map((room) => {
-            const isSelected = selectedRoomId === room._id;
-            const otherMember = !room.isGroup
-              ? room.members?.find((m) => (m._id || m) !== currentUserId)
-              : null;
-            const displayName = room.isGroup
-              ? room.name
-              : otherMember?.username || "Người dùng";
-            const isOnline = otherMember?.isOnline || false;
+          <div className="a-list">
+            {rooms.map((room) => {
+              const isSelected = selectedRoomId === room._id;
+              const otherMember = !room.isGroup
+                ? room.members?.find((m) => (m._id || m) !== currentUserId)
+                : null;
+              const displayName = room.isGroup
+                ? room.name
+                : otherMember?.username || "Người dùng";
+              const avatarUrl = room.isGroup ? room.avatar : otherMember?.avatar;
+              const isOnline = otherMember?.isOnline || false;
 
-            return (
-              <div
-                key={room._id}
-                onClick={() => onSelectRoom(room)}
-                style={{
-                  padding: "12px 14px",
-                  cursor: "pointer",
-                  background: isSelected ? "#eef2ff" : "transparent",
-                  borderBottom: "1px solid #f3f4f6",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  transition: "background 0.2s",
-                }}
-              >
-                {/* Avatar */}
-                <div style={{ position: "relative", width: 40, height: 40, borderRadius: "50%", background: room.isGroup ? "#6366f1" : "#10b981", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: "bold", fontSize: 16, flexShrink: 0 }}>
-                  {displayName.charAt(0).toUpperCase()}
-                  {!room.isGroup && (
-                    <span
-                      style={{
-                        position: "absolute",
-                        bottom: 0,
-                        right: 0,
-                        width: 10,
-                        height: 10,
-                        borderRadius: "50%",
-                        background: isOnline ? "#22c55e" : "#9ca3af",
-                        border: "2px solid #fff",
-                      }}
-                    />
-                  )}
-                </div>
-
-                {/* Info */}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontWeight: isSelected ? 600 : 500, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {displayName}
-                    </span>
+              return (
+                <div
+                  key={room._id}
+                  onClick={() => onSelectRoom(room)}
+                  className={`a-room-item ${isSelected ? "active" : ""}`}
+                >
+                  <div className={`a-avatar ${room.isGroup ? "" : "a-avatar-green"}`}>
+                    {avatarUrl ? (
+                      <img src={avatarUrl} alt={displayName} />
+                    ) : room.isGroup ? (
+                      <Users size={18} />
+                    ) : (
+                      displayName.charAt(0).toUpperCase()
+                    )}
+                    {!room.isGroup && (
+                      <span className={`a-status-dot ${isOnline ? "online" : ""}`} />
+                    )}
                   </div>
-                  <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>
-                    {room.isGroup ? `Nhóm (${room.members?.length || 0} tv)` : isOnline ? "Đang hoạt động" : "Ngoại tuyến"}
+
+                  <div className="a-room-info">
+                    <div className="a-room-name">{displayName}</div>
+                    <div className="a-room-sub">
+                      {room.isGroup ? (
+                        <>
+                          <Users size={12} />
+                          <span>Nhóm • {room.members?.length || 0} thành viên</span>
+                        </>
+                      ) : (
+                        <span style={{ color: isOnline ? "#16a34a" : "#94a3b8" }}>
+                          {isOnline ? "Đang hoạt động" : "Ngoại tuyến"}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })
+              );
+            })}
+          </div>
         )}
       </div>
 
       {/* Modal tìm kiếm người dùng để nhắn tin 1-1 */}
       {showDirectChatModal && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ background: "#fff", padding: 24, borderRadius: 8, width: 380, maxHeight: "80vh", display: "flex", flexDirection: "column" }}>
-            <h3 style={{ margin: "0 0 16px 0", fontSize: 18 }}>Nhắn Tin Cá Nhân (1-1)</h3>
-            <form onSubmit={handleSearchUsers} style={{ display: "flex", gap: 8, marginBottom: 16 }}>
-              <input
-                type="text"
-                placeholder="Tìm username người nhận..."
-                value={searchUserKeyword}
-                onChange={(e) => setSearchUserKeyword(e.target.value)}
-                style={{ flex: 1, padding: 8 }}
-              />
-              <button type="submit" disabled={searching} style={{ padding: "8px 14px", background: "#4f46e5", color: "#fff", border: "none" }}>
-                {searching ? "..." : "Tìm"}
+        <div className="a-modal-backdrop" onClick={() => setShowDirectChatModal(false)}>
+          <div className="a-modal" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
+            <div className="a-modal-header">
+              <h3 className="a-modal-title">
+                <MessageSquarePlus size={18} color="#4f46e5" />
+                Nhắn Tin Cá Nhân (1-1)
+              </h3>
+              <button
+                type="button"
+                className="a-icon-btn"
+                onClick={() => setShowDirectChatModal(false)}
+                title="Đóng"
+              >
+                <X size={16} />
               </button>
-            </form>
+            </div>
 
-            <div style={{ flex: 1, overflowY: "auto", borderTop: "1px solid #eee", paddingTop: 10 }}>
+            <div className="a-modal-body a-scroll">
+              <form onSubmit={handleSearchUsers} className="a-search-form">
+                <div className="a-input-wrap">
+                  <span className="a-input-icon">
+                    <Search size={15} />
+                  </span>
+                  <input
+                    type="text"
+                    className="a-input has-icon"
+                    placeholder="Tìm username người nhận..."
+                    value={searchUserKeyword}
+                    onChange={(e) => setSearchUserKeyword(e.target.value)}
+                  />
+                </div>
+                <button type="submit" disabled={searching} className="a-btn a-btn-primary">
+                  <Search size={14} />
+                  {searching ? "..." : "Tìm"}
+                </button>
+              </form>
+
               {searchedUsers.length === 0 ? (
-                <p style={{ color: "#888", fontSize: 13, textAlign: "center" }}>
-                  {searchUserKeyword ? "Không tìm thấy người dùng phù hợp." : "Nhập username để tìm kiếm."}
-                </p>
+                <div className="a-empty" style={{ padding: "20px 12px" }}>
+                  {searchUserKeyword
+                    ? "Không tìm thấy người dùng phù hợp."
+                    : "Nhập username để tìm người trò chuyện."}
+                </div>
               ) : (
-                searchedUsers.map((u) => (
-                  <div key={u._id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid #f3f4f6" }}>
-                    <div>
-                      <strong>{u.username}</strong>
-                      <span style={{ fontSize: 11, marginLeft: 6, color: u.isOnline ? "green" : "gray" }}>
-                        {u.isOnline ? "● online" : "○ offline"}
-                      </span>
-                    </div>
-                    <button
-                      onClick={() => handleStartDirectChat(u._id)}
-                      style={{ padding: "4px 10px", fontSize: 12, background: "#10b981", color: "#fff", border: "none", cursor: "pointer" }}
-                    >
-                      Nhắn tin
-                    </button>
-                  </div>
-                ))
+                <ul className="a-list">
+                  {searchedUsers.map((u) => (
+                    <li key={u._id} className="a-card-row">
+                      <div className="a-card-left">
+                        <div className="a-avatar a-avatar-sm a-avatar-green">
+                          {u.avatar ? (
+                            <img src={u.avatar} alt={u.username} />
+                          ) : (
+                            u.username?.charAt(0).toUpperCase()
+                          )}
+                          <span className={`a-status-dot ${u.isOnline ? "online" : ""}`} />
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div className="a-user-name">{u.username}</div>
+                          <div style={{ fontSize: 11.5, color: u.isOnline ? "#16a34a" : "#94a3b8" }}>
+                            {u.isOnline ? "Đang hoạt động" : "Ngoại tuyến"}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="a-btn a-btn-success a-btn-sm"
+                        onClick={() => handleStartDirectChat(u._id)}
+                      >
+                        <Send size={13} />
+                        Nhắn tin
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
 
-            <div style={{ marginTop: 16, textAlign: "right" }}>
-              <button onClick={() => setShowDirectChatModal(false)} style={{ padding: "8px 16px" }}>
+            <div className="a-modal-footer">
+              <button
+                type="button"
+                className="a-btn a-btn-secondary"
+                onClick={() => setShowDirectChatModal(false)}
+              >
                 Đóng
               </button>
             </div>

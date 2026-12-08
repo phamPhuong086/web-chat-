@@ -5,6 +5,7 @@
  */
 
 import { useState, useEffect } from "react";
+import { Users, X, Search, Plus, Check } from "lucide-react";
 import api from "../../config/api";
 
 export default function CreateGroupModal({ isOpen, onClose, onGroupCreated }) {
@@ -25,9 +26,8 @@ export default function CreateGroupModal({ isOpen, onClose, onGroupCreated }) {
 
   if (!isOpen) return null;
 
-  // Tìm kiếm thành viên để đưa vào nhóm
   const handleSearchUsers = async (e) => {
-    e.preventDefault();
+    if (e) e.preventDefault();
     if (!searchUser.trim()) return;
     try {
       const res = await api.get(`/users/search?keyword=${encodeURIComponent(searchUser.trim())}`);
@@ -72,106 +72,146 @@ export default function CreateGroupModal({ isOpen, onClose, onGroupCreated }) {
   };
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <div style={{ background: "#fff", padding: 24, borderRadius: 8, width: 440, maxHeight: "90vh", display: "flex", flexDirection: "column" }}>
-        <h3 style={{ margin: "0 0 16px 0", fontSize: 18 }}>Tạo Nhóm Chat Mới</h3>
+    <div className="a-modal-backdrop" onClick={onClose}>
+      <div className="a-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="a-modal-header">
+          <h3 className="a-modal-title">
+            <Users size={18} color="#4f46e5" />
+            Tạo Nhóm Chat Mới
+          </h3>
+          <button type="button" className="a-icon-btn" onClick={onClose} title="Đóng">
+            <X size={16} />
+          </button>
+        </div>
 
-        <form onSubmit={handleCreateGroup} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          {/* Tên nhóm */}
-          <div>
-            <label style={{ fontSize: 13, fontWeight: 600 }}>Tên nhóm chat *</label>
-            <input
-              type="text"
-              placeholder="Ví dụ: Nhóm học tập, Dự án Web..."
-              value={groupName}
-              onChange={(e) => setGroupName(e.target.value)}
-              style={{ width: "100%", padding: 8, marginTop: 4, boxSizing: "border-box" }}
-              required
-            />
-          </div>
-
-          {/* Thành viên đã chọn */}
-          <div>
-            <label style={{ fontSize: 13, fontWeight: 600 }}>
-              Thành viên được chọn ({selectedMembers.length}):
-            </label>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6, minHeight: 32 }}>
-              {selectedMembers.length === 0 ? (
-                <span style={{ fontSize: 12, color: "#9ca3af" }}>Chưa chọn thành viên nào</span>
-              ) : (
-                selectedMembers.map((m) => (
-                  <span
-                    key={m._id}
-                    style={{ background: "#e0e7ff", color: "#3730a3", padding: "3px 8px", borderRadius: 12, fontSize: 12, display: "flex", alignItems: "center", gap: 4 }}
-                  >
-                    {m.username}
-                    <button
-                      type="button"
-                      onClick={() => toggleSelectMember(m)}
-                      style={{ border: "none", background: "none", cursor: "pointer", color: "#4338ca", padding: 0, fontWeight: "bold" }}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))
-              )}
-            </div>
-          </div>
-
-          {/* Tìm kiếm thành viên thêm vào */}
-          <div>
-            <label style={{ fontSize: 13, fontWeight: 600 }}>Tìm người dùng thêm vào nhóm:</label>
-            <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+        <div className="a-modal-body a-scroll">
+          <form id="a-create-group-form" onSubmit={handleCreateGroup}>
+            <div className="a-field">
+              <label className="a-label">Tên nhóm chat *</label>
               <input
                 type="text"
-                placeholder="Nhập tên người dùng..."
-                value={searchUser}
-                onChange={(e) => setSearchUser(e.target.value)}
-                style={{ flex: 1, padding: 8, boxSizing: "border-box" }}
+                className="a-input"
+                placeholder="Ví dụ: Nhóm học tập, Dự án Web..."
+                value={groupName}
+                onChange={(e) => setGroupName(e.target.value)}
+                required
               />
-              <button type="button" onClick={handleSearchUsers} style={{ padding: "8px 12px", background: "#f3f4f6" }}>
-                Tìm
-              </button>
             </div>
 
-            {/* Danh sách kết quả tìm kiếm */}
-            <div style={{ maxHeight: 120, overflowY: "auto", border: "1px solid #e5e7eb", borderRadius: 4, marginTop: 8, padding: 6 }}>
-              {foundUsers.length === 0 ? (
-                <div style={{ fontSize: 12, color: "#9ca3af", textAlign: "center", padding: 6 }}>
-                  {searchUser ? "Không tìm thấy người dùng" : "Tìm theo username để chọn"}
+            <div className="a-field">
+              <label className="a-label">
+                Thành viên đã chọn ({selectedMembers.length})
+              </label>
+              <div className="a-tags" style={{ minHeight: 28 }}>
+                {selectedMembers.length === 0 ? (
+                  <span style={{ fontSize: 12, color: "#94a3b8" }}>Chưa chọn thành viên nào</span>
+                ) : (
+                  selectedMembers.map((m) => (
+                    <span key={m._id} className="a-tag">
+                      {m.username}
+                      <button
+                        type="button"
+                        className="a-tag-remove"
+                        onClick={() => toggleSelectMember(m)}
+                        title="Bỏ chọn"
+                      >
+                        <X size={13} />
+                      </button>
+                    </span>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="a-field" style={{ marginBottom: 0 }}>
+              <label className="a-label">Tìm người dùng thêm vào nhóm</label>
+              <div style={{ display: "flex", gap: 6 }}>
+                <div className="a-input-wrap">
+                  <span className="a-input-icon">
+                    <Search size={15} />
+                  </span>
+                  <input
+                    type="text"
+                    className="a-input has-icon"
+                    placeholder="Nhập tên người dùng..."
+                    value={searchUser}
+                    onChange={(e) => setSearchUser(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleSearchUsers();
+                      }
+                    }}
+                  />
                 </div>
-              ) : (
-                foundUsers.map((u) => {
-                  const isChecked = selectedMembers.some((m) => m._id === u._id);
-                  return (
-                    <div
-                      key={u._id}
-                      onClick={() => toggleSelectMember(u)}
-                      style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "4px 8px", cursor: "pointer", background: isChecked ? "#f0fdf4" : "transparent" }}
-                    >
-                      <span style={{ fontSize: 13 }}>{u.username}</span>
-                      <input type="checkbox" checked={isChecked} readOnly />
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
+                <button
+                  type="button"
+                  className="a-btn a-btn-secondary"
+                  onClick={handleSearchUsers}
+                >
+                  <Search size={14} />
+                  Tìm
+                </button>
+              </div>
 
-          {/* Footer nút hành động */}
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
-            <button type="button" onClick={onClose} style={{ padding: "8px 16px" }}>
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              style={{ padding: "8px 16px", background: "#4f46e5", color: "#fff", border: "none" }}
-            >
-              {submitting ? "Đang tạo..." : "Tạo nhóm"}
-            </button>
-          </div>
-        </form>
+              <ul className="a-member-list a-scroll" style={{ marginTop: 10 }}>
+                {foundUsers.length === 0 ? (
+                  <li style={{ fontSize: 12.5, color: "#94a3b8", textAlign: "center", padding: 14 }}>
+                    {searchUser ? "Không tìm thấy người dùng" : "Tìm theo username để chọn thành viên"}
+                  </li>
+                ) : (
+                  foundUsers.map((u) => {
+                    const isChecked = selectedMembers.some((m) => m._id === u._id);
+                    return (
+                      <li
+                        key={u._id}
+                        className="a-member-item"
+                        onClick={() => toggleSelectMember(u)}
+                        style={{
+                          cursor: "pointer",
+                          background: isChecked ? "var(--a-primary-soft)" : "var(--a-surface-elevated)",
+                          border: isChecked ? "1px solid var(--a-primary-border)" : "1px solid transparent",
+                        }}
+                      >
+                        <div className="a-card-left">
+                          <div className="a-avatar a-avatar-sm a-avatar-green">
+                            {u.avatar ? (
+                              <img src={u.avatar} alt={u.username} />
+                            ) : (
+                              u.username?.charAt(0).toUpperCase()
+                            )}
+                          </div>
+                          <span style={{ fontSize: 13.5, fontWeight: 500 }}>{u.username}</span>
+                        </div>
+                        <span
+                          className={`a-badge ${isChecked ? "a-badge-primary" : ""}`}
+                          style={!isChecked ? { color: "#94a3b8" } : undefined}
+                        >
+                          {isChecked ? <Check size={14} /> : <Plus size={14} />}
+                        </span>
+                      </li>
+                    );
+                  })
+                )}
+              </ul>
+            </div>
+          </form>
+        </div>
+
+        <div className="a-modal-footer">
+          <button type="button" className="a-btn a-btn-secondary" onClick={onClose}>
+            Hủy
+          </button>
+          <button
+            type="submit"
+            form="a-create-group-form"
+            disabled={submitting}
+            className="a-btn a-btn-primary"
+          >
+            <Plus size={15} />
+            {submitting ? "Đang tạo..." : "Tạo nhóm"}
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -4,8 +4,18 @@
  * @assigned_to Bộ khung điều phối (Thành viên A phụ trách cấu trúc)
  */
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import {
+  UserCog,
+  LogOut,
+  MessageSquare,
+  Users,
+  UserPlus,
+  Sun,
+  Moon,
+} from "lucide-react";
 import "./App.css";
+import "./styles/memberA.css";
 import api from "./config/api";
 import { useAuth } from "./context/AuthContext";
 import { useSocket } from "./context/SocketContext";
@@ -30,6 +40,18 @@ import CallIncomingModal from "./features/calls/CallIncomingModal";
 export default function App() {
   const { user, logout } = useAuth();
   const { socket } = useSocket();
+
+  // Chế độ màu tối / sáng (mặc định tối, lưu vào localStorage)
+  const [theme, setTheme] = useState(() => localStorage.getItem("chat_theme") || "dark");
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("chat_theme", theme);
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  };
 
   // Tab chuyển đổi ở thanh bên: "rooms" | "friends" | "requests" (Của A)
   const [activeTab, setActiveTab] = useState("rooms");
@@ -61,7 +83,7 @@ export default function App() {
 
   // 1. Nếu chưa đăng nhập -> Hiển thị Màn hình Auth (Do A phụ trách)
   if (!user) {
-    return <AuthScreen />;
+    return <AuthScreen theme={theme} onToggleTheme={toggleTheme} />;
   }
 
   // 2. Kích hoạt cuộc gọi WebRTC tới thành viên trong phòng (Do C phụ trách)
@@ -108,40 +130,82 @@ export default function App() {
       {/* CỘT BÊN TRÁI: Thanh điều hướng, bạn bè và danh sách phòng (Module A) */}
       <div className="sidebar">
         <div className="sidebar-header">
-          <div>
-            <strong>{user.username}</strong>
-            <div style={{ fontSize: 12, color: "green" }}>● Trực tuyến</div>
+          <div className="a-user-chip">
+            <div className="a-avatar">
+              {user.avatar ? (
+                <img src={user.avatar} alt={user.username} />
+              ) : (
+                user.username?.charAt(0).toUpperCase()
+              )}
+              <span className="a-status-dot online" />
+            </div>
+            <div className="a-user-meta">
+              <div className="a-user-name">{user.username}</div>
+              <div className="a-user-status">
+                <span className="a-user-status-dot" />
+                Trực tuyến
+              </div>
+            </div>
           </div>
-          <div style={{ display: "flex", gap: 6 }}>
-            <button onClick={() => setIsProfileOpen(true)} title="Hồ sơ">👤</button>
-            <button onClick={logout} title="Đăng xuất">🚪</button>
+
+          <div className="a-icon-actions">
+            <button
+              type="button"
+              className="a-icon-btn"
+              onClick={toggleTheme}
+              title={theme === "dark" ? "Chuyển sang chế độ sáng" : "Chuyển sang chế độ tối"}
+            >
+              {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+            <button
+              type="button"
+              className="a-icon-btn"
+              onClick={() => setIsProfileOpen(true)}
+              title="Hồ sơ cá nhân"
+            >
+              <UserCog size={17} />
+            </button>
+            <button
+              type="button"
+              className="a-icon-btn danger"
+              onClick={logout}
+              title="Đăng xuất"
+            >
+              <LogOut size={17} />
+            </button>
           </div>
         </div>
 
         {/* Tab chuyển đổi tính năng của A */}
         <div className="sidebar-tabs">
           <button
+            type="button"
             className={`sidebar-tab-btn ${activeTab === "rooms" ? "active" : ""}`}
             onClick={() => setActiveTab("rooms")}
           >
+            <MessageSquare size={15} />
             Chat
           </button>
           <button
+            type="button"
             className={`sidebar-tab-btn ${activeTab === "friends" ? "active" : ""}`}
             onClick={() => setActiveTab("friends")}
           >
+            <Users size={15} />
             Bạn Bè
           </button>
           <button
+            type="button"
             className={`sidebar-tab-btn ${activeTab === "requests" ? "active" : ""}`}
             onClick={() => setActiveTab("requests")}
           >
+            <UserPlus size={15} />
             Lời Mời
           </button>
         </div>
 
         {/* Nội dung thanh bên theo Tab */}
-        <div className="sidebar-content">
+        <div className="sidebar-content a-scroll">
           {activeTab === "rooms" && (
             <RoomList
               currentUserId={user.id}

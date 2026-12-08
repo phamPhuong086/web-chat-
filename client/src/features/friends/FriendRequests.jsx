@@ -5,6 +5,7 @@
  */
 
 import { useState, useEffect } from "react";
+import { UserPlus, Check, X, Inbox } from "lucide-react";
 import api from "../../config/api";
 import { useSocket } from "../../context/SocketContext";
 
@@ -59,47 +60,76 @@ export default function FriendRequests() {
   };
 
   return (
-    <div style={{ padding: 16 }}>
-      <h4 style={{ margin: "0 0 12px 0" }}>Lời Mời Kết Bạn ({requests.length})</h4>
-      {loading ? (
-        <p style={{ color: "#888", fontSize: 13 }}>Đang tải lời mời...</p>
-      ) : requests.length === 0 ? (
-        <p style={{ color: "#888", fontSize: 13 }}>Không có lời mời kết bạn nào.</p>
-      ) : (
-        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-          {requests.map((r) => (
-            <li
-              key={r._id}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "10px 0",
-                borderBottom: "1px solid #f3f4f6",
-              }}
-            >
-              <div>
-                <strong>{r.fromUsername || r.from?.username}</strong>
-                <div style={{ fontSize: 11, color: "#888" }}>Đã gửi lời mời cho bạn</div>
-              </div>
-              <div style={{ display: "flex", gap: 6 }}>
-                <button
-                  onClick={() => handleAccept(r._id)}
-                  style={{ padding: "4px 10px", fontSize: 12, background: "#22c55e", color: "#fff", border: "none" }}
-                >
-                  Chấp nhận
-                </button>
-                <button
-                  onClick={() => handleReject(r._id)}
-                  style={{ padding: "4px 10px", fontSize: 12, background: "#ef4444", color: "#fff", border: "none" }}
-                >
-                  Từ chối
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+    <div className="a-panel">
+      <div className="a-panel-header">
+        <h4 className="a-panel-title">
+          <UserPlus size={16} color="#4f46e5" />
+          Lời Mời Kết Bạn
+        </h4>
+        {requests.length > 0 && (
+          <span className="a-badge a-badge-primary">{requests.length}</span>
+        )}
+      </div>
+
+      <div className="a-panel-body a-scroll">
+        {loading ? (
+          <div className="a-empty">Đang tải lời mời...</div>
+        ) : requests.length === 0 ? (
+          <div className="a-empty">
+            <div className="a-empty-icon">
+              <Inbox size={22} />
+            </div>
+            <span>Không có lời mời kết bạn nào.</span>
+          </div>
+        ) : (
+          <ul className="a-list">
+            {requests.map((r) => {
+              const senderName = r.fromUsername || r.from?.username || "Người dùng";
+              const senderAvatar = r.from?.avatar;
+
+              return (
+                <li key={r._id} className="a-card-row">
+                  <div className="a-card-left">
+                    <div className="a-avatar a-avatar-sm">
+                      {senderAvatar ? (
+                        <img src={senderAvatar} alt={senderName} />
+                      ) : (
+                        senderName.charAt(0).toUpperCase()
+                      )}
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="a-user-name">{senderName}</div>
+                      <div style={{ fontSize: 11.5, color: "#64748b" }}>
+                        Muốn kết bạn với bạn
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="a-card-actions">
+                    <button
+                      type="button"
+                      className="a-btn a-btn-success a-btn-sm"
+                      onClick={() => handleAccept(r._id)}
+                      title="Chấp nhận"
+                    >
+                      <Check size={14} />
+                      Chấp nhận
+                    </button>
+                    <button
+                      type="button"
+                      className="a-icon-btn danger"
+                      onClick={() => handleReject(r._id)}
+                      title="Từ chối"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

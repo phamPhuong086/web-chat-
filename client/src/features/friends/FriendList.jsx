@@ -5,6 +5,15 @@
  */
 
 import { useState, useEffect } from "react";
+import {
+  Users,
+  Search,
+  UserPlus,
+  UserMinus,
+  MessageSquare,
+  Check,
+  Clock,
+} from "lucide-react";
 import api from "../../config/api";
 
 export default function FriendList({ onSelectFriendToChat }) {
@@ -49,7 +58,6 @@ export default function FriendList({ onSelectFriendToChat }) {
       const msg = res.data?.message || "Đã gửi lời mời kết bạn";
       alert(msg);
 
-      // Nếu lời mời ngược lại được tự động chấp nhận -> tải lại danh sách bạn bè
       if (msg.toLowerCase().includes("kết bạn thành công")) {
         await fetchFriends();
       } else {
@@ -77,139 +85,161 @@ export default function FriendList({ onSelectFriendToChat }) {
   };
 
   return (
-    <div style={{ padding: 16 }}>
-      <h4 style={{ margin: "0 0 12px 0" }}>Tìm Người Dùng & Bạn Bè</h4>
+    <div className="a-panel">
+      <div className="a-panel-header">
+        <h4 className="a-panel-title">
+          <Users size={16} color="#4f46e5" />
+          Bạn Bè & Tìm Kiếm
+        </h4>
+      </div>
 
-      {/* Form tìm kiếm */}
-      <form onSubmit={handleSearch} style={{ marginBottom: 16, display: "flex", gap: 6 }}>
-        <input
-          type="text"
-          placeholder="Tìm theo username..."
-          value={searchKeyword}
-          onChange={(e) => setSearchKeyword(e.target.value)}
-          style={{ flex: 1, padding: 8 }}
-        />
-        <button type="submit" disabled={searching} style={{ padding: "8px 14px", background: "#4f46e5", color: "#fff", border: "none", cursor: "pointer" }}>
-          {searching ? "..." : "Tìm"}
-        </button>
-      </form>
+      <div className="a-panel-body a-scroll">
+        {/* Form tìm kiếm */}
+        <form onSubmit={handleSearch} className="a-search-form">
+          <div className="a-input-wrap">
+            <span className="a-input-icon">
+              <Search size={15} />
+            </span>
+            <input
+              type="text"
+              className="a-input has-icon"
+              placeholder="Tìm theo username..."
+              value={searchKeyword}
+              onChange={(e) => setSearchKeyword(e.target.value)}
+            />
+          </div>
+          <button type="submit" disabled={searching} className="a-btn a-btn-primary">
+            <Search size={14} />
+            {searching ? "..." : "Tìm"}
+          </button>
+        </form>
 
-      {/* Kết quả tìm kiếm */}
-      {searchResults.length > 0 && (
-        <div style={{ marginBottom: 20 }}>
-          <strong style={{ fontSize: 13, color: "#4f46e5" }}>Kết quả tìm kiếm:</strong>
-          <ul style={{ listStyle: "none", padding: 0, marginTop: 6 }}>
-            {searchResults.map((u) => {
-              const isFriend = friends.some((f) => String(f._id) === String(u._id));
-              const isSent = sentRequestIds.includes(u._id);
-              const isBusy = actionLoadingId === u._id;
+        {/* Kết quả tìm kiếm */}
+        {searchResults.length > 0 && (
+          <div style={{ marginBottom: 18 }}>
+            <div className="a-section-label">
+              <span>Kết quả tìm kiếm ({searchResults.length})</span>
+            </div>
+            <ul className="a-list">
+              {searchResults.map((u) => {
+                const isFriend = friends.some((f) => String(f._id) === String(u._id));
+                const isSent = sentRequestIds.includes(u._id);
+                const isBusy = actionLoadingId === u._id;
 
-              return (
-                <li
-                  key={u._id}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 8,
-                    padding: 8,
-                    borderBottom: "1px solid #f3f4f6",
-                    background: "#f9fafb",
-                    borderRadius: 4,
-                    marginBottom: 4,
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <strong>{u.username}</strong>
-                    <span style={{ marginLeft: 8, fontSize: 12, color: u.isOnline ? "green" : "gray" }}>
-                      {u.isOnline ? "● Online" : "○ Offline"}
-                    </span>
-                  </div>
-                  <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-                    {isFriend ? (
-                      <span style={{ fontSize: 11, color: "#15803d", alignSelf: "center", padding: "0 4px" }}>
-                        Bạn bè
-                      </span>
-                    ) : (
+                return (
+                  <li key={u._id} className="a-card-row">
+                    <div className="a-card-left">
+                      <div className="a-avatar a-avatar-sm a-avatar-green">
+                        {u.avatar ? (
+                          <img src={u.avatar} alt={u.username} />
+                        ) : (
+                          u.username?.charAt(0).toUpperCase()
+                        )}
+                        <span className={`a-status-dot ${u.isOnline ? "online" : ""}`} />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="a-user-name">{u.username}</div>
+                        <div style={{ fontSize: 11.5, color: u.isOnline ? "#16a34a" : "#94a3b8" }}>
+                          {u.isOnline ? "Đang hoạt động" : "Ngoại tuyến"}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="a-card-actions">
+                      {isFriend ? (
+                        <span className="a-badge a-badge-success">
+                          <Check size={12} />
+                          Bạn bè
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isSent || isBusy}
+                          onClick={() => handleSendFriendRequest(u)}
+                          className={`a-btn a-btn-sm ${isSent ? "a-btn-secondary" : "a-btn-primary"}`}
+                          title={isSent ? "Đã gửi lời mời" : "Gửi lời mời kết bạn"}
+                        >
+                          {isSent ? <Clock size={13} /> : <UserPlus size={13} />}
+                          {isBusy ? "..." : isSent ? "Đã gửi" : "Kết bạn"}
+                        </button>
+                      )}
                       <button
                         type="button"
-                        disabled={isSent || isBusy}
-                        onClick={() => handleSendFriendRequest(u)}
-                        style={{
-                          padding: "4px 8px",
-                          fontSize: 12,
-                          background: isSent ? "#9ca3af" : "#2563eb",
-                          color: "#fff",
-                          border: "none",
-                          cursor: isSent ? "default" : "pointer",
-                        }}
+                        className="a-icon-btn"
+                        onClick={() => onSelectFriendToChat && onSelectFriendToChat(u._id)}
+                        title="Nhắn tin"
                       >
-                        {isBusy ? "..." : isSent ? "Đã gửi" : "Kết bạn"}
+                        <MessageSquare size={15} />
                       </button>
-                    )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
+        {/* Danh sách bạn bè hiện tại */}
+        <div className="a-section-label">
+          <span>Danh sách bạn bè ({friends.length})</span>
+        </div>
+
+        {friends.length === 0 ? (
+          <div className="a-empty">
+            <div className="a-empty-icon">
+              <Users size={22} />
+            </div>
+            <span>Chưa có bạn bè nào. Hãy tìm kiếm người dùng ở trên để kết bạn!</span>
+          </div>
+        ) : (
+          <ul className="a-list">
+            {friends.map((f) => {
+              const isBusy = actionLoadingId === f._id;
+              return (
+                <li key={f._id} className="a-card-row">
+                  <div className="a-card-left">
+                    <div className="a-avatar a-avatar-sm">
+                      {f.avatar ? (
+                        <img src={f.avatar} alt={f.username} />
+                      ) : (
+                        f.username?.charAt(0).toUpperCase()
+                      )}
+                      <span className={`a-status-dot ${f.isOnline ? "online" : ""}`} />
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="a-user-name">{f.username}</div>
+                      <div style={{ fontSize: 11.5, color: f.isOnline ? "#16a34a" : "#94a3b8" }}>
+                        {f.isOnline ? "Đang hoạt động" : "Ngoại tuyến"}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="a-card-actions">
                     <button
                       type="button"
-                      onClick={() => onSelectFriendToChat && onSelectFriendToChat(u._id)}
-                      style={{ padding: "4px 10px", fontSize: 12, background: "#10b981", color: "#fff", border: "none", cursor: "pointer" }}
+                      className="a-btn a-btn-primary a-btn-sm"
+                      onClick={() => onSelectFriendToChat && onSelectFriendToChat(f._id)}
+                      title="Nhắn tin"
                     >
-                      Nhắn tin
+                      <MessageSquare size={13} />
+                      Nhắn
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      className="a-icon-btn danger"
+                      onClick={() => handleUnfriend(f)}
+                      title="Hủy kết bạn"
+                    >
+                      <UserMinus size={15} />
                     </button>
                   </div>
                 </li>
               );
             })}
           </ul>
-        </div>
-      )}
-
-      {/* Danh sách bạn bè hiện tại */}
-      <strong style={{ fontSize: 13 }}>Danh sách bạn bè ({friends.length}):</strong>
-      {friends.length === 0 ? (
-        <p style={{ color: "#888", fontSize: 13, marginTop: 8 }}>Chưa có bạn bè nào. Hãy tìm kiếm người dùng ở trên để kết bạn và trò chuyện!</p>
-      ) : (
-        <ul style={{ listStyle: "none", padding: 0, marginTop: 8 }}>
-          {friends.map((f) => {
-            const isBusy = actionLoadingId === f._id;
-            return (
-              <li
-                key={f._id}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 8,
-                  padding: 8,
-                  borderBottom: "1px solid #eee",
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <strong>{f.username}</strong>
-                  <span style={{ marginLeft: 8, fontSize: 12, color: f.isOnline ? "green" : "gray" }}>
-                    {f.isOnline ? "● Online" : "○ Offline"}
-                  </span>
-                </div>
-                <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-                  <button
-                    type="button"
-                    onClick={() => onSelectFriendToChat && onSelectFriendToChat(f._id)}
-                    style={{ padding: "4px 10px", fontSize: 12, background: "#4f46e5", color: "#fff", border: "none", cursor: "pointer" }}
-                  >
-                    Nhắn tin
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => handleUnfriend(f)}
-                    style={{ padding: "4px 8px", fontSize: 12, background: "#ef4444", color: "#fff", border: "none", cursor: "pointer" }}
-                  >
-                    {isBusy ? "..." : "Hủy kết bạn"}
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+        )}
+      </div>
     </div>
   );
 }
