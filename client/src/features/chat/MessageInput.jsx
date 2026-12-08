@@ -1,82 +1,219 @@
-/**
- * @file MessageInput.jsx
- * @description Khung soạn thảo tin nhắn: nhập text, chọn ảnh đính kèm, chọn emoji
- * @assigned_to Thành viên B
- * 
- * CẦN THÊM GÌ:
- * - Input text, bấm Enter gửi tin nhắn (Shift+Enter xuống dòng).
- * - Nút chọn ảnh từ máy tính (convert sang Base64 hoặc upload URL).
- * - Nút bật mở Emoji Picker (emoji-picker-react).
- * - Hiển thị preview ảnh trước khi bấm gửi.
- * - Gọi onSendMessage(text, image, replyTo).
- */
 
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
+import EmojiPicker from "emoji-picker-react";
 
-export default function MessageInput({ onSendMessage, replyTo, onCancelReply }) {
+export default function MessageInput({
+  onSendMessage,
+  replyTo,
+  onCancelReply,
+  editingMessage,
+  onEditMessage,
+  onCancelEdit,
+}) {
   const [text, setText] = useState("");
   const [image, setImage] = useState(null);
+  const [showEmoji, setShowEmoji] = useState(false);
 
-  const handleSend = (e) => {
-    e.preventDefault();
-    if (!text.trim() && !image) return;
+  const fileInputRef = useRef(null);
 
-    onSendMessage(text.trim(), image, replyTo);
+  // Khi chọn tin nhắn cần sửa, đưa nội dung vào ô nhập
+  useEffect(() => {
+    if (editingMessage) {
+      setText(editingMessage.text || "");
+      setImage(null);
+      setShowEmoji(false);
+
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    }
+  }, [editingMessage]);
+
+  const resetInput = () => {
     setText("");
     setImage(null);
-    if (onCancelReply) onCancelReply();
-  };
+    setShowEmoji(false);
 
-  const handleImageChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => setImage(reader.result);
-      reader.readAsDataURL(file);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
     }
   };
 
-  return (
-    <div style={{ borderTop: "1px solid #ddd", padding: 12, background: "#fff" }}>
-      {replyTo && (
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, background: "#f0f0f0", padding: 6, marginBottom: 8, borderRadius: 4 }}>
-          <span>Đang trả lời <strong>{replyTo.sender}</strong>: {replyTo.text}</span>
-          <button onClick={onCancelReply} style={{ border: "none", background: "none", cursor: "pointer" }}>✕</button>
-        </div>
-      )}
+  const handleSend = (e) => {
+    e.preventDefault();
 
-      {image && (
-        <div style={{ position: "relative", display: "inline-block", marginBottom: 8 }}>
-          <img src={image} alt="preview" style={{ height: 60, borderRadius: 4 }} />
+    const trimmedText = text.trim();
+
+    if (editingMessage) {
+      if (!trimmedText) return;
+
+      onEditMessage?.(editingMessage._id, trimmedText);
+      resetInput();
+      onCancelEdit?.();
+      return;
+    }
+
+    if (!trimmedText && !image) return;
+
+    onSendMessage(trimmedText, image, replyTo);
+
+    resetInput();
+    onCancelReply?.();
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSend(e);
+    }
+  };
+
+  const handleImageChange = (e) => {
+    const file = e.target.files?.[0];
+
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      alert("Vui lòng chọn file hình ảnh.");
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      alert("Ảnh không được vượt quá 5MB.");
+      e.target.value = "";
+      return;
+    }
+
+    const reader = new FileReader();
+
+    reader.onloadend = () => {
+      setImage(reader.result);
+    };
+
+    reader.readAsDataURL(file);
+  };
+
+  const handleCancelEdit = () => {
+    resetInput();
+    onCancelEdit?.();
+  };
+
+  return (
+    <div className="message-input-container">
+      {editingMessage && (
+        <div className="reply-preview">
+          <div>
+            <strong>Đang chỉnh sửa tin nhắn</strong>
+            <p>{editingMessage.text}</p>
+          </div>
+
           <button
-            onClick={() => setImage(null)}
-            style={{ position: "absolute", top: -5, right: -5, background: "red", color: "white", borderRadius: "50%", border: "none", width: 20, height: 20, cursor: "pointer" }}
+            type="button"
+            onClick={handleCancelEdit}
+            className="cancel-reply-btn"
+            title="Hủy chỉnh sửa"
           >
             ✕
           </button>
         </div>
       )}
 
-      <form onSubmit={handleSend} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      {!editingMessage && replyTo && (
+        <div className="reply-preview">
+          <div>
+            <strong>Đang trả lời {replyTo.sender}</strong>
+            <p>{replyTo.text || "Hình ảnh"}</p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onCancelReply}
+            className="cancel-reply-btn"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {!editingMessage && image && (
+        <div className="image-preview">
+          <img src={image} alt="Ảnh xem trước" />
+
+          <button
+            type="button"
+            onClick={() => {
+              setImage(null);
+
+              if (fileInputRef.current) {
+                fileInputRef.current.value = "";
+              }
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {showEmoji && (
+        <div className="emoji-picker-container">
+          <EmojiPicker
+            onEmojiClick={(emojiData) => {
+              setText((prev) => prev + emojiData.emoji);
+            }}
+          />
+        </div>
+      )}
+
+      <form className="message-input-form" onSubmit={handleSend}>
         <input
+          ref={fileInputRef}
           type="file"
           accept="image/*"
-          id="chat-image-input"
-          style={{ display: "none" }}
+          hidden
+          disabled={!!editingMessage}
           onChange={handleImageChange}
         />
-        <label htmlFor="chat-image-input" style={{ cursor: "pointer", padding: "8px 12px", background: "#f3f4f6", borderRadius: 4 }}>
-          📷
-        </label>
-        <input
-          type="text"
-          placeholder="Nhập tin nhắn..."
+
+        {!editingMessage && (
+          <button
+            type="button"
+            className="input-tool-btn"
+            title="Chọn ảnh"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            📎
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="input-tool-btn"
+          title="Chọn emoji"
+          onClick={() => setShowEmoji((prev) => !prev)}
+        >
+          😊
+        </button>
+
+        <textarea
+          className="message-textarea"
+          placeholder={
+            editingMessage
+              ? "Chỉnh sửa tin nhắn..."
+              : "Nhập tin nhắn..."
+          }
           value={text}
           onChange={(e) => setText(e.target.value)}
-          style={{ flex: 1, padding: 10, borderRadius: 4, border: "1px solid #ccc" }}
+          onKeyDown={handleKeyDown}
+          rows={1}
         />
-        <button type="submit" style={{ padding: "10px 20px", background: "#4f46e5", color: "white", border: "none", borderRadius: 4, cursor: "pointer" }}>
-          Gửi
+
+        <button
+          type="submit"
+          className="message-send-btn"
+          disabled={!text.trim() && !image}
+        >
+          {editingMessage ? "Lưu" : "Gửi"}
         </button>
       </form>
     </div>
