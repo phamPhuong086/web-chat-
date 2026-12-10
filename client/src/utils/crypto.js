@@ -1,32 +1,117 @@
-/**
- * @file crypto.js
- * @description Các hàm hỗ trợ mã hóa E2EE (End-to-End Encryption) cho Chat cá nhân 1-1
- * @assigned_to Thành viên B
- * 
- * LUỒNG E2EE DỰ KIẾN:
- * 1. generateKeyPair(): Sinh cặp khóa RSA hoặc ECDH phía client khi người dùng đăng nhập lần đầu.
- * 2. Lưu privateKey vào IndexedDB hoặc localStorage (chỉ client này biết).
- * 3. Gửi publicKey lên server thông qua API: PUT /api/users/public-key (của A).
- * 4. Khi chat với người khác:
- *    - Lấy publicKey của người đó qua API: GET /api/users/:userId/public-key (của A).
- *    - encryptMessage(plainText, recipientPublicKey): Mã hóa trước khi emit send_message qua Socket.
- *    - decryptMessage(cipherText, myPrivateKey): Giải mã khi nhận receive_message từ Socket.
- */
+const identities = new Map();
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
-// TODO: [B] Triển khai hàm sinh cặp khóa
-export async function generateKeyPair() {
-  console.log("TODO: [B] Triển khai sinh cặp khóa Public/Private");
-  return { publicKey: "", privateKey: "" };
+export function fromBase64(value) {
+  return Uint8Array.from(atob(value), (character) => character.charCodeAt(0));
 }
 
-// TODO: [B] Triển khai hàm mã hóa tin nhắn
-export async function encryptMessage(plainText, recipientPublicKey) {
-  console.log("TODO: [B] Triển khai mã hóa tin nhắn bằng recipientPublicKey");
-  return plainText; // Tạm thời trả về plainText để test
+function toBase64(bytes) {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x4000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x4000));
+  }
+  return btoa(binary);
 }
 
-// TODO: [B] Triển khai hàm giải mã tin nhắn
-export async function decryptMessage(cipherText, myPrivateKey) {
-  console.log("TODO: [B] Triển khai giải mã tin nhắn bằng myPrivateKey");
-  return cipherText;
+async function fingerprint(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function openKeyStore() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("webchat-encryption", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("identities");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function readKey(db, userId) {
+  return new Promise((resolve, reject) => {
+    const request = db.transaction("identities").objectStore("identities").get(userId);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function loadIdentity(userId) {
+  if (!globalThis.crypto?.subtle) throw new Error("Mã hóa cần HTTPS hoặc localhost.");
+  const db = await openKeyStore();
+  try {
+    const existing = await readKey(db, userId);
+    if (existing) return existing;
+    const { publicKey, privateKey } = await crypto.subtle.generateKey(
+      { name: "RSA-OAEP", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      false,
+      ["encrypt", "decrypt"]
+    );
+    const publicBytes = new Uint8Array(await crypto.subtle.exportKey("spki", publicKey));
+    const identity = { keyId: await fingerprint(publicBytes), publicKey: toBase64(publicBytes), privateKey };
+    return await new Promise((resolve, reject) => {
+      const transaction = db.transaction("identities", "readwrite");
+      const store = transaction.objectStore("identities");
+      const request = store.get(userId);
+      let stored = identity;
+      request.onsuccess = () => {
+        if (request.result) stored = request.result;
+        else store.add(identity, userId);
+      };
+      transaction.oncomplete = () => resolve(stored);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export function getIdentity(userId) {
+  if (!identities.has(userId)) {
+    identities.set(userId, loadIdentity(userId).catch((error) => {
+      identities.delete(userId);
+      throw error;
+    }));
+  }
+  return identities.get(userId);
+}
+
+export async function encryptMessage(content, deviceKeys, context) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const messageKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt"]);
+  const rawKey = await crypto.subtle.exportKey("raw", messageKey);
+  const [ciphertext, keys] = await Promise.all([
+    crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: encoder.encode(context) },
+      messageKey,
+      encoder.encode(JSON.stringify(content))
+    ),
+    Promise.all(Object.entries(deviceKeys).map(async ([id, key]) => {
+      const bytes = fromBase64(key);
+      if (await fingerprint(bytes) !== id) throw new Error("Khóa công khai không hợp lệ.");
+      const recipientKey = await crypto.subtle.importKey(
+        "spki", bytes, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]
+      );
+      const wrapped = await crypto.subtle.encrypt("RSA-OAEP", recipientKey, rawKey);
+      return { id, data: toBase64(new Uint8Array(wrapped)) };
+    })),
+  ]);
+  return { v: 1, iv: toBase64(iv), data: toBase64(new Uint8Array(ciphertext)), keys };
+}
+
+export async function decryptMessage(envelope, identity, context) {
+  const key = envelope.keys.find(({ id }) => id === identity.keyId);
+  if (envelope.v !== 1 || !key) throw new Error("Thiết bị này chưa có khóa cho tin nhắn.");
+  const rawKey = await crypto.subtle.decrypt("RSA-OAEP", identity.privateKey, fromBase64(key.data));
+  const messageKey = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["decrypt"]);
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: fromBase64(envelope.iv), additionalData: encoder.encode(context) },
+    messageKey,
+    fromBase64(envelope.data)
+  );
+  return JSON.parse(decoder.decode(plaintext));
+}
+
+export function messageContext(roomId, senderId, messageId = "") {
+  return JSON.stringify([roomId, senderId, messageId]);
 }

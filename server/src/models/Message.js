@@ -46,6 +46,14 @@ const messageSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    attachment: {
+      name: String,
+      type: String,
+      data: String,
+    },
+    encrypted: mongoose.Schema.Types.Mixed,
+    encryptedEdit: mongoose.Schema.Types.Mixed,
+    hasAttachment: { type: Boolean, default: false },
     replyTo: {
       _id: { type: String, default: null },
       sender: { type: String, default: "" },
@@ -72,5 +80,7 @@ const messageSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+messageSchema.index({ roomID: 1, createdAt: -1, _id: -1 });
 
 module.exports = mongoose.model("Message", messageSchema);

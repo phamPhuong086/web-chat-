@@ -1,6 +1,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import EmojiPicker from "emoji-picker-react";
+import { isRasterImage } from "./Attachment";
 
 export default function MessageInput({
   onSendMessage,
@@ -11,16 +12,26 @@ export default function MessageInput({
   onCancelEdit,
 }) {
   const [text, setText] = useState("");
-  const [image, setImage] = useState(null);
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [pending, setPending] = useState(false);
+  const [fileError, setFileError] = useState("");
   const [showEmoji, setShowEmoji] = useState(false);
 
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!file || !isRasterImage(file.type)) return;
+    const url = URL.createObjectURL(file);
+    setPreview({ file, url });
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
 
   // Khi chọn tin nhắn cần sửa, đưa nội dung vào ô nhập
   useEffect(() => {
     if (editingMessage) {
       setText(editingMessage.text || "");
-      setImage(null);
+      setFile(null);
       setShowEmoji(false);
 
       if (fileInputRef.current) {
@@ -31,7 +42,8 @@ export default function MessageInput({
 
   const resetInput = () => {
     setText("");
-    setImage(null);
+    setFile(null);
+    setFileError("");
     setShowEmoji(false);
 
     if (fileInputRef.current) {
@@ -39,26 +51,30 @@ export default function MessageInput({
     }
   };
 
-  const handleSend = (e) => {
+  const handleSend = async (e) => {
     e.preventDefault();
-
+    if (pending) return;
     const trimmedText = text.trim();
-
-    if (editingMessage) {
-      if (!trimmedText) return;
-
-      onEditMessage?.(editingMessage._id, trimmedText);
+    if ((!trimmedText && !file) || (editingMessage && !trimmedText)) return;
+    setPending(true);
+    setFileError("");
+    try {
+      let sent;
+      if (editingMessage) {
+        sent = await onEditMessage(editingMessage._id, trimmedText);
+      } else {
+        const attachment = file ? await readAttachment(file) : null;
+        sent = await onSendMessage(trimmedText, attachment, replyTo);
+      }
+      if (!sent) return;
       resetInput();
-      onCancelEdit?.();
-      return;
+      if (editingMessage) onCancelEdit?.();
+      else onCancelReply?.();
+    } catch {
+      setFileError("Không thể đọc tệp. Hãy chọn lại tệp.");
+    } finally {
+      setPending(false);
     }
-
-    if (!trimmedText && !image) return;
-
-    onSendMessage(trimmedText, image, replyTo);
-
-    resetInput();
-    onCancelReply?.();
   };
 
   const handleKeyDown = (e) => {
@@ -68,30 +84,17 @@ export default function MessageInput({
     }
   };
 
-  const handleImageChange = (e) => {
-    const file = e.target.files?.[0];
-
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      alert("Vui lòng chọn file hình ảnh.");
+  const handleFileChange = (e) => {
+    const selected = e.target.files?.[0];
+    if (!selected) return;
+    if (selected.size > 5 * 1024 * 1024) {
+      setFileError("Ảnh hoặc tệp không được vượt quá 5 MB.");
+      setFile(null);
       e.target.value = "";
       return;
     }
-
-    if (file.size > 5 * 1024 * 1024) {
-      alert("Ảnh không được vượt quá 5MB.");
-      e.target.value = "";
-      return;
-    }
-
-    const reader = new FileReader();
-
-    reader.onloadend = () => {
-      setImage(reader.result);
-    };
-
-    reader.readAsDataURL(file);
+    setFileError("");
+    setFile(selected);
   };
 
   const handleCancelEdit = () => {
@@ -111,6 +114,7 @@ export default function MessageInput({
           <button
             type="button"
             onClick={handleCancelEdit}
+            disabled={pending}
             className="cancel-reply-btn"
             title="Hủy chỉnh sửa"
           >
@@ -129,6 +133,7 @@ export default function MessageInput({
           <button
             type="button"
             onClick={onCancelReply}
+            disabled={pending}
             className="cancel-reply-btn"
           >
             ✕
@@ -136,14 +141,17 @@ export default function MessageInput({
         </div>
       )}
 
-      {!editingMessage && image && (
+      {fileError && <p className="chat-status" role="alert">{fileError}</p>}
+      {!editingMessage && file && (
         <div className="image-preview">
-          <img src={image} alt="Ảnh xem trước" />
+          {preview?.file === file && <img src={preview.url} alt="Ảnh xem trước" />}
+          <span>{file.name}</span>
 
           <button
             type="button"
+            disabled={pending}
             onClick={() => {
-              setImage(null);
+              setFile(null);
 
               if (fileInputRef.current) {
                 fileInputRef.current.value = "";
@@ -159,7 +167,7 @@ export default function MessageInput({
         <div className="emoji-picker-container">
           <EmojiPicker
             onEmojiClick={(emojiData) => {
-              setText((prev) => prev + emojiData.emoji);
+              if (!pending) setText((prev) => (prev + emojiData.emoji).slice(0, 20_000));
             }}
           />
         </div>
@@ -169,17 +177,17 @@ export default function MessageInput({
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*"
           hidden
-          disabled={!!editingMessage}
-          onChange={handleImageChange}
+          disabled={!!editingMessage || pending}
+          onChange={handleFileChange}
         />
 
         {!editingMessage && (
           <button
             type="button"
             className="input-tool-btn"
-            title="Chọn ảnh"
+            title="Chọn ảnh hoặc tệp"
+            disabled={pending}
             onClick={() => fileInputRef.current?.click()}
           >
             📎
@@ -190,6 +198,7 @@ export default function MessageInput({
           type="button"
           className="input-tool-btn"
           title="Chọn emoji"
+          disabled={pending}
           onClick={() => setShowEmoji((prev) => !prev)}
         >
           😊
@@ -206,16 +215,31 @@ export default function MessageInput({
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
           rows={1}
+          disabled={pending}
+          maxLength={20_000}
         />
 
         <button
           type="submit"
           className="message-send-btn"
-          disabled={!text.trim() && !image}
+          disabled={pending || (!text.trim() && !file)}
         >
           {editingMessage ? "Lưu" : "Gửi"}
         </button>
       </form>
     </div>
   );
+}
+
+function readAttachment(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({
+      name: file.name.slice(0, 255),
+      type: file.type.slice(0, 127),
+      data: reader.result.split(",")[1],
+    });
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
 }

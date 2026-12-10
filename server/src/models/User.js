@@ -64,6 +64,11 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    deviceKeys: {
+      type: Map,
+      of: String,
+      select: false,
+    },
   },
   { timestamps: true }
 );

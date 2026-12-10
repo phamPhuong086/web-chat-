@@ -387,6 +387,74 @@
   background: #fff;
 }
 
+.chat-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.room-media {
+  width: min(315px, 100%);
+  padding: 14px;
+  overflow-y: auto;
+  border-left: 1px solid #e5e7eb;
+  background: white;
+}
+
+.room-media-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.room-media-heading h3 {
+  font-size: 16px;
+}
+
+.room-media ul {
+  padding: 0;
+  list-style: none;
+}
+
+.room-media li {
+  padding: 10px 0;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.room-media li > span {
+  display: block;
+  font-size: 12px;
+  color: #475569;
+}
+
+.chat-attachment {
+  display: block;
+  margin: 4px 0;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+.chat-attachment img {
+  display: block;
+  max-width: 100%;
+}
+
+.chat-status {
+  margin: 6px 16px;
+  font-size: 14px;
+  color: #92400e;
+}
+
+@media (max-width: 800px) {
+  .room-media {
+    position: absolute;
+    z-index: 2;
+    inset: 0 0 0 auto;
+  }
+}
+
 .chat-empty {
   flex: 1;
   display: flex;

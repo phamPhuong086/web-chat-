@@ -1,40 +1,49 @@
-/**
- * @file messageRoutes.js
- * @description API Lịch sử tin nhắn và dữ liệu đa phương tiện trong phòng
- * @assigned_to Thành viên B (phối hợp với C)
- * 
- * DANH SÁCH API THỐNG NHẤT:
- * 1. GET /api/messages/:roomId (Yêu cầu auth)
- *    - Query: ?page=1&limit=50
- *    - Lấy thêm lịch sử tin nhắn cũ khi người dùng cuộn lên trên trong cửa sổ chat
- * 2. GET /api/messages/:roomId/media (Yêu cầu auth - Hỗ trợ C xem danh sách tệp/ảnh)
- *    - Lấy danh sách các tin nhắn có chứa ảnh (image != null) của phòng
- */
-
 const express = require("express");
-const router = express.Router();
+const { isObjectIdOrHexString } = require("mongoose");
 const { authMiddleware } = require("../middleware/auth");
-// const { Message } = require("../models");
+const { Message, Room } = require("../models");
+const { withRoomAccess } = require("../utils/roomAccess");
 
-// GET /api/messages/:roomId
-router.get("/:roomId", authMiddleware, async (req, res) => {
-  try {
-    const { roomId } = req.params;
-    // TODO: [B] Lấy tin nhắn theo roomId, sắp xếp theo thời gian timestamp
-    return res.status(501).json({ message: "TODO: [B] Lấy lịch sử tin nhắn" });
-  } catch (error) {
-    return res.status(500).json({ error: error.message });
-  }
+const router = express.Router();
+
+router.get("/:roomId", authMiddleware, (_req, res) => {
+  res.status(501).json({ message: "Lịch sử hiện được tải qua Socket.IO" });
 });
 
-// GET /api/messages/:roomId/media
 router.get("/:roomId/media", authMiddleware, async (req, res) => {
+  const { roomId } = req.params;
+  const { before } = req.query;
+  if (!isObjectIdOrHexString(roomId) || (before && !isObjectIdOrHexString(before))) {
+    return res.status(400).json({ message: "Thông tin hội thoại không hợp lệ" });
+  }
+
+  const membership = { _id: roomId, members: req.user.id };
   try {
-    const { roomId } = req.params;
-    // TODO: [B/C] Lấy danh sách ảnh trong phòng { image: { $ne: null } }
-    return res.status(501).json({ message: "TODO: [B/C] Lấy danh sách media của phòng" });
+    if (!(await Room.exists(membership))) {
+      return res.status(403).json({ message: "Bạn không có quyền xem ảnh và tệp của hội thoại này" });
+    }
+    const media = await Message.find({
+      roomID: roomId,
+      deleted: { $ne: true },
+      ...(before ? { _id: { $lt: before } } : {}),
+      $or: [
+        { hasAttachment: true },
+        { "attachment.data": { $type: "string" } },
+        { image: { $type: "string", $ne: "" } },
+      ],
+    }).select("roomID sender senderId createdAt image attachment encrypted")
+      .sort({ _id: -1 }).limit(5).lean();
+
+    return await withRoomAccess(roomId, async () => {
+      if (!(await Room.exists(membership))) {
+        return res.status(403).json({ message: "Bạn không còn quyền xem hội thoại này" });
+      }
+      const items = media.slice(0, 4);
+      return res.json({ items, next: media.length > 4 ? items.at(-1)._id : null });
+    });
   } catch (error) {
-    return res.status(500).json({ error: error.message });
+    console.error("Lỗi tải danh sách ảnh và tệp:", error);
+    return res.status(500).json({ message: "Không thể tải danh sách ảnh và tệp" });
   }
 });
 

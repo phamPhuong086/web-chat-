@@ -1,5 +1,6 @@
 
 import { useEffect, useRef } from "react";
+import Attachment from "./Attachment";
 
 const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢"];
 
@@ -80,6 +81,8 @@ export default function MessageList({
                   <em className="message-deleted">
                     Tin nhắn đã bị thu hồi
                   </em>
+                ) : msg.unreadable ? (
+                  <em className="message-deleted">Thiết bị này không thể giải mã tin nhắn.</em>
                 ) : (
                   <>
                     {msg.replyTo?._id && (
@@ -100,13 +103,7 @@ export default function MessageList({
                       </div>
                     )}
 
-                    {msg.image && (
-                      <img
-                        src={msg.image}
-                        alt="Ảnh được gửi"
-                        className="message-image"
-                      />
-                    )}
+                    <Attachment file={msg.attachment} image={msg.image} />
 
                     {msg.edited && (
                       <span className="message-edited">
@@ -127,13 +124,13 @@ export default function MessageList({
               {!msg.deleted && (
                 <>
                   <div className="message-actions">
-                    <button
+                    {!msg.unreadable && <button
                       type="button"
                       title="Trả lời"
                       onClick={() => onReply?.(msg)}
                     >
                       ↩️
-                    </button>
+                    </button>}
 
                     {isMe && (
                       <>

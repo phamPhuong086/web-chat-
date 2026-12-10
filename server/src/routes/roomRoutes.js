@@ -8,6 +8,7 @@ const express = require("express");
 const router = express.Router();
 const { authMiddleware } = require("../middleware/auth");
 const { Room, User } = require("../models");
+const { withRoomAccess } = require("../utils/roomAccess");
 
 // GET /api/rooms - Lấy danh sách các phòng mà user hiện tại đang tham gia
 router.get("/", authMiddleware, async (req, res) => {
@@ -64,6 +65,8 @@ router.post("/", authMiddleware, async (req, res) => {
       });
       await newRoom.save();
       await newRoom.populate("members", "username avatar isOnline bio");
+      req.app.get("io")?.to(newRoom.members.map((member) => String(member._id)))
+        .emit("room_changed", newRoom);
 
       return res.status(201).json(newRoom);
     }
@@ -83,6 +86,8 @@ router.post("/", authMiddleware, async (req, res) => {
     });
     await group.save();
     await group.populate("members", "username avatar isOnline bio");
+    req.app.get("io")?.to(group.members.map((member) => String(member._id)))
+      .emit("room_changed", group);
 
     return res.status(201).json(group);
   } catch (error) {
@@ -97,34 +102,44 @@ router.put("/:roomId", authMiddleware, async (req, res) => {
     const { roomId } = req.params;
     const { name, description, avatar, memberIds } = req.body;
 
-    const room = await Room.findById(roomId);
-    if (!room) {
-      return res.status(404).json({ message: "Không tìm thấy phòng chat" });
-    }
+    return await withRoomAccess(roomId, async () => {
+      const room = await Room.findById(roomId);
+      if (!room) {
+        return res.status(404).json({ message: "Không tìm thấy phòng chat" });
+      }
 
-    if (!room.isGroup) {
-      return res.status(400).json({ message: "Chỉ có thể chỉnh sửa thông tin cho nhóm chat" });
-    }
+      if (!room.isGroup) {
+        return res.status(400).json({ message: "Chỉ có thể chỉnh sửa thông tin cho nhóm chat" });
+      }
 
-    if (room.creator && room.creator.toString() !== req.user.id) {
-      return res.status(403).json({ message: "Chỉ trưởng nhóm mới có quyền chỉnh sửa thông tin nhóm" });
-    }
+      if (room.creator && room.creator.toString() !== req.user.id) {
+        return res.status(403).json({ message: "Chỉ trưởng nhóm mới có quyền chỉnh sửa thông tin nhóm" });
+      }
 
-    const updateFields = {};
-    if (name !== undefined && name.trim()) updateFields.name = name.trim();
-    if (description !== undefined) updateFields.description = description.trim();
-    if (avatar !== undefined) updateFields.avatar = avatar;
-    if (Array.isArray(memberIds)) {
-      updateFields.members = [...new Set([req.user.id, ...memberIds])];
-    }
+      const updateFields = {};
+      if (name !== undefined && name.trim()) updateFields.name = name.trim();
+      if (description !== undefined) updateFields.description = description.trim();
+      if (avatar !== undefined) updateFields.avatar = avatar;
+      if (Array.isArray(memberIds)) {
+        updateFields.members = [...new Set([req.user.id, ...memberIds])];
+      }
 
-    const updatedRoom = await Room.findByIdAndUpdate(
-      roomId,
-      { $set: updateFields },
-      { new: true }
-    ).populate("members", "username avatar isOnline bio");
+      const updatedRoom = await Room.findByIdAndUpdate(
+        roomId,
+        { $set: updateFields },
+        { new: true }
+      ).populate("members", "username avatar isOnline bio");
 
-    return res.json(updatedRoom);
+      const io = req.app.get("io");
+      const currentMembers = updatedRoom.members.map((member) => String(member._id));
+      const removedMembers = room.members.map(String).filter((id) => !currentMembers.includes(id));
+      if (removedMembers.length) {
+        io?.to(removedMembers).emit("room_removed", { roomId });
+      }
+      io?.to(currentMembers).emit("room_changed", updatedRoom);
+
+      return res.json(updatedRoom);
+    });
   } catch (error) {
     console.error("Lỗi cập nhật nhóm:", error);
     return res.status(500).json({ message: "Lỗi hệ thống khi cập nhật nhóm: " + error.message });

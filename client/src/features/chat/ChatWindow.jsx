@@ -1,246 +1,158 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Images } from "lucide-react";
+import api from "../../config/api";
 import { useSocket } from "../../context/SocketContext";
+import { decryptMessage, encryptMessage, messageContext } from "../../utils/crypto";
 import MessageList from "./MessageList";
 import MessageInput from "./MessageInput";
+import RoomMedia from "./RoomMedia";
 
-export default function ChatWindow({
-  room,
-  currentUserId,
-  onStartCall,
-  onOpenGroupSettings,
-}) {
-  const { socket } = useSocket();
-
+export default function ChatWindow({ room, currentUserId, encryption, onStartCall, onOpenGroupSettings }) {
+  const { socket, isConnected } = useSocket();
   const [messages, setMessages] = useState([]);
+  const [readableMessages, setReadableMessages] = useState([]);
   const [replyTo, setReplyTo] = useState(null);
   const [editingMessage, setEditingMessage] = useState(null);
-
+  const [showMedia, setShowMedia] = useState(false);
+  const [mediaRevision, setMediaRevision] = useState(0);
+  const [error, setError] = useState("");
+  const [accessDenied, setAccessDenied] = useState(false);
   const roomId = room?._id;
-
-  // Xóa trạng thái reply/edit khi chuyển phòng
-  useEffect(() => {
-    setReplyTo(null);
-    setEditingMessage(null);
-  }, [roomId]);
+  const identity = encryption?.identity;
 
   useEffect(() => {
-    if (!roomId || !socket) {
-      setMessages([]);
-      return;
-    }
+    if (!roomId || !socket) return;
+    const sameRoom = (id) => String(id) === String(roomId);
+    const updateMessage = (id, fields) =>
+      setMessages((current) => current.map((message) => message._id === id ? { ...message, ...fields } : message));
 
-    setMessages([]);
-
-    // 1. Nhận lịch sử tin nhắn
-    const handleLoadHistory = ({ roomId: eventRoomId, messages: history }) => {
-      if (String(eventRoomId) !== String(roomId)) return;
-
-      const historyMessages = Array.isArray(history) ? history : [];
-
-      setMessages((prev) => {
-        const messageMap = new Map();
-
-        historyMessages.forEach((msg) => {
-          messageMap.set(String(msg._id), msg);
-        });
-
-        prev.forEach((msg) => {
-          if (!messageMap.has(String(msg._id))) {
-            messageMap.set(String(msg._id), msg);
-          }
-        });
-
-        return Array.from(messageMap.values()).sort(
-          (a, b) =>
-            new Date(a.createdAt).getTime() -
-            new Date(b.createdAt).getTime()
-        );
+    const loadHistory = ({ roomId: id, messages: history }) => {
+      if (!sameRoom(id)) return;
+      setAccessDenied(false);
+      setError("");
+      setMessages((current) => {
+        const byId = new Map(current.map((message) => [message._id, message]));
+        history.forEach((message) => byId.set(message._id, message));
+        return [...byId.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
       });
+      setMediaRevision((value) => value + 1);
     };
-
-    // 2. Nhận tin nhắn mới
-    const handleReceiveMessage = (newMsg) => {
-      if (String(newMsg.roomID) !== String(roomId)) return;
-
-      setMessages((prev) => {
-        const exists = prev.some(
-          (msg) => String(msg._id) === String(newMsg._id)
-        );
-
-        if (exists) return prev;
-
-        return [...prev, newMsg];
+    const receive = (message) => {
+      if (!sameRoom(message.roomID)) return;
+      setMessages((current) => current.some((item) => item._id === message._id) ? current : [...current, message]);
+      if (message.hasAttachment || message.image) setMediaRevision((value) => value + 1);
+    };
+    const edit = ({ roomId: id, messageId, newText, editedAt, encryptedEdit }) => {
+      if (sameRoom(id)) updateMessage(messageId, { text: newText, editedAt, encryptedEdit, edited: true });
+    };
+    const remove = ({ roomId: id, messageId }) => {
+      if (!sameRoom(id)) return;
+      updateMessage(messageId, {
+        deleted: true, image: null, text: "", attachment: null, encrypted: null, encryptedEdit: null, replyTo: null,
       });
+      setMediaRevision((value) => value + 1);
     };
-
-    // 3. Nhận sự kiện chỉnh sửa tin nhắn
-    const handleMessageEdited = ({
-      messageId,
-      newText,
-      editedAt,
-      roomId: eventRoomId,
-    }) => {
-      if (String(eventRoomId) !== String(roomId)) return;
-
-      setMessages((prev) =>
-        prev.map((msg) =>
-          String(msg._id) === String(messageId)
-            ? { ...msg, text: newText, edited: true, editedAt }
-            : msg
-        )
-      );
+    const react = ({ roomId: id, messageId, reactions }) => {
+      if (sameRoom(id)) updateMessage(messageId, { reactions });
     };
-
-    // 4. Nhận sự kiện thu hồi tin nhắn
-    const handleMessageDeleted = ({
-      messageId,
-      roomId: eventRoomId,
-    }) => {
-      if (String(eventRoomId) !== String(roomId)) return;
-
-      setMessages((prev) =>
-        prev.map((msg) =>
-          String(msg._id) === String(messageId)
-            ? { ...msg, deleted: true, text: "", image: null }
-            : msg
-        )
-      );
-    };
-
-    // 5. Nhận sự kiện cập nhật reaction
-    const handleReactionUpdate = ({
-      messageId,
-      reactions,
-      roomId: eventRoomId,
-    }) => {
-      if (String(eventRoomId) !== String(roomId)) return;
-
-      setMessages((prev) =>
-        prev.map((msg) =>
-          String(msg._id) === String(messageId)
-            ? { ...msg, reactions }
-            : msg
-        )
-      );
-    };
-
-    socket.on("load_history", handleLoadHistory);
-    socket.on("receive_message", handleReceiveMessage);
-    socket.on("message_edited", handleMessageEdited);
-    socket.on("message_deleted", handleMessageDeleted);
-    socket.on("reaction_update", handleReactionUpdate);
-
-    const joinRoom = () => socket.emit("join_room", { roomId });
-    socket.on("connect", joinRoom);
-    if (socket.connected) {
-      joinRoom();
-    }
-
-    return () => {
-      socket.off("connect", joinRoom);
-      if (socket.connected) {
-        socket.emit("leave_room", { roomId });
+    const roomError = ({ roomId: id, message, forbidden }) => {
+      if (id && !sameRoom(id)) return;
+      setError(message);
+      if (forbidden) {
+        setAccessDenied(true);
+        setMessages([]);
+        setReadableMessages([]);
+        setShowMedia(false);
       }
-
-      socket.off("load_history", handleLoadHistory);
-      socket.off("receive_message", handleReceiveMessage);
-      socket.off("message_edited", handleMessageEdited);
-      socket.off("message_deleted", handleMessageDeleted);
-      socket.off("reaction_update", handleReactionUpdate);
     };
+    const join = () => socket.emit("join_room", { roomId });
+    const handlers = {
+      load_history: loadHistory, receive_message: receive, message_edited: edit,
+      message_deleted: remove, reaction_update: react, chat_error: roomError, connect: join,
+    };
+    Object.entries(handlers).forEach(([event, handler]) => socket.on(event, handler));
+    if (socket.connected) join();
+    return () => Object.entries(handlers).forEach(([event, handler]) => socket.off(event, handler));
   }, [roomId, socket]);
 
-  // Gửi tin nhắn mới
-  const handleSendMessage = (text, image, reply) => {
-    if (!socket || !roomId) return;
+  const decode = useMemo(() => {
+    const decrypted = new WeakMap();
+    const read = (envelope, context) => {
+      if (!decrypted.has(envelope)) {
+        decrypted.set(envelope, decryptMessage(envelope, identity, context));
+      }
+      return decrypted.get(envelope);
+    };
+    return async (message) => {
+      if (message.deleted || !(message.encrypted || message.encryptedEdit)) return message;
+      try {
+        if (!identity) throw new Error("Thiếu khóa");
+        const content = message.encrypted
+          ? await read(message.encrypted, messageContext(roomId, message.senderId))
+          : message;
+        const { text } = message.encryptedEdit
+          ? await read(message.encryptedEdit, messageContext(roomId, message.senderId, message._id))
+          : content;
+        return { ...message, text, attachment: content.attachment, replyTo: content.replyTo };
+      } catch {
+        return {
+          ...message, text: "", attachment: null, image: null, replyTo: null, unreadable: true,
+        };
+      }
+    };
+  }, [identity, roomId]);
 
-    // Chỉ gửi đúng cấu trúc replyTo mà Message model yêu cầu
-    const replyData = reply
-      ? {
-          _id: String(reply._id),
-          sender: reply.sender || "",
-          text: reply.text || "",
-          image: reply.image || null,
-        }
-      : null;
-
-    socket.emit("send_message", {
-      roomId,
-      text,
-      image,
-      replyTo: replyData,
+  useEffect(() => {
+    let active = true;
+    Promise.all(messages.map(decode)).then((decoded) => {
+      if (active) setReadableMessages(decoded);
     });
-  };
+    return () => { active = false; };
+  }, [decode, messages]);
 
-  // Bắt đầu trả lời một tin nhắn
-  const handleReply = (msg) => {
-    setEditingMessage(null);
+  const encrypt = useCallback(async (content, messageId) => {
+    if (!identity) throw new Error(encryption?.error || "Đang chuẩn bị khóa mã hóa. Hãy thử lại.");
+    const other = room.members.find((member) => String(member._id || member) !== currentUserId);
+    if (!other) throw new Error("Không tìm thấy người nhận.");
+    const [own, peer] = await Promise.all([
+      api.get(`/users/${currentUserId}/public-key`),
+      api.get(`/users/${other._id || other}/public-key`),
+    ]);
+    if (!Object.keys(peer.data.deviceKeys || {}).length) {
+      throw new Error("Người nhận cần đăng nhập ít nhất một lần để thiết lập khóa mã hóa.");
+    }
+    const deviceKeys = {
+      ...own.data.deviceKeys,
+      ...peer.data.deviceKeys,
+      [identity.keyId]: identity.publicKey,
+    };
+    return encryptMessage(content, deviceKeys, messageContext(roomId, currentUserId, messageId));
+  }, [currentUserId, encryption?.error, identity, room, roomId]);
 
-    setReplyTo({
-      _id: String(msg._id),
-      sender: msg.sender || "",
-      text: msg.text || "",
-      image: msg.image || null,
-    });
-  };
+  async function send(event, createPayload) {
+    setError("");
+    try {
+      if (!socket?.connected) throw new Error("Đang mất kết nối. Hãy thử lại khi kết nối trở lại.");
+      const payload = await createPayload();
+      if (!socket.connected) throw new Error("Đang mất kết nối. Hãy thử lại khi kết nối trở lại.");
+      const result = await socket.timeout(10_000).emitWithAck(event, { roomId, ...payload });
+      if (!result?.ok) throw new Error(result?.error || "Máy chủ chưa xác nhận thao tác.");
+      return true;
+    } catch (error) {
+      setError(error.message === "operation has timed out"
+        ? "Máy chủ chưa xác nhận. Hãy kiểm tra hội thoại trước khi gửi lại."
+        : error.response?.data?.message || error.message);
+      return false;
+    }
+  }
 
-  // Hủy trả lời
-  const handleCancelReply = () => {
-    setReplyTo(null);
-  };
-
-  // Bắt đầu chỉnh sửa tin nhắn
-  const handleEdit = (msg) => {
-    setReplyTo(null);
-    setEditingMessage(msg);
-  };
-
-  // Gửi yêu cầu chỉnh sửa đến server
-  const handleEditMessage = (messageId, newText) => {
-    if (!socket || !roomId || !newText.trim()) return;
-
-    socket.emit("edit_message", {
-      messageId,
-      roomId,
-      newText,
-    });
-  };
-
-  // Hủy chỉnh sửa
-  const handleCancelEdit = () => {
-    setEditingMessage(null);
-  };
-
-  // Thu hồi tin nhắn
-  const handleDelete = (msg) => {
-    if (!socket || !roomId) return;
-
-    socket.emit("delete_message", {
-      messageId: msg._id,
-      roomId,
-    });
-  };
-
-  // Thêm hoặc bỏ reaction
-  const handleReact = (msg, emoji) => {
-    if (!socket || !roomId) return;
-
-    socket.emit("react_message", {
-      messageId: msg._id,
-      roomId,
-      emoji,
-    });
-  };
-
-  // Chưa chọn hội thoại
-  if (!room) {
+  const member = room?.members?.find((member) => String(member._id || member) !== currentUserId);
+  if (!room || accessDenied) {
     return (
       <div className="chat-empty">
         <div className="chat-empty-icon">💬</div>
-        <h2>Chào mừng đến với Web Chat</h2>
-        <p>
-          Chọn một hội thoại bên trái để bắt đầu trò chuyện.
-        </p>
+        <h2>{accessDenied ? error : "Chào mừng đến với Web Chat"}</h2>
+        <p>Chọn một hội thoại bên trái để bắt đầu trò chuyện.</p>
       </div>
     );
   }
@@ -249,69 +161,59 @@ export default function ChatWindow({
     <div className="chat-window">
       <header className="chat-header">
         <div className="chat-header-user">
-          <div className="chat-avatar">
-            {room.name?.charAt(0).toUpperCase() || "C"}
-          </div>
-
+          <div className="chat-avatar">{(room.name || member?.username || "C")[0].toUpperCase()}</div>
           <div className="chat-header-info">
-            <h3>{room.name || "Cuộc trò chuyện"}</h3>
-
-            <span>
-              {room.isGroup
-                ? `${room.members?.length || 0} thành viên`
-                : "● Trực tuyến"}
-            </span>
+            <h3>{room.name || member?.username || "Cuộc trò chuyện"}</h3>
+            <span>{room.isGroup ? `${room.members?.length || 0} thành viên`
+              : identity ? "Tin nhắn mới được mã hóa đầu cuối" : "Chat cá nhân"}</span>
           </div>
         </div>
-
         <div className="chat-header-actions">
-          <button
-            className="chat-action-btn"
-            onClick={() => onStartCall?.("audio")}
-            title="Gọi thoại"
-          >
-            📞
-          </button>
-
-          <button
-            className="chat-action-btn"
-            onClick={() => onStartCall?.("video")}
-            title="Gọi video"
-          >
-            📹
-          </button>
-
+          <button type="button" className="chat-action-btn" title="Ảnh và tệp đã gửi"
+            aria-label="Ảnh và tệp đã gửi" aria-expanded={showMedia}
+            onClick={() => setShowMedia((current) => !current)}><Images size={19} /></button>
+          {!room.isGroup && <>
+            <button type="button" className="chat-action-btn" onClick={() => onStartCall?.("audio")} title="Gọi thoại">📞</button>
+            <button type="button" className="chat-action-btn" onClick={() => onStartCall?.("video")} title="Gọi video">📹</button>
+          </>}
           {room.isGroup && (
-            <button
-              className="chat-action-btn"
-              onClick={onOpenGroupSettings}
-              title="Cài đặt nhóm"
-            >
-              ⚙️
-            </button>
+            <button type="button" className="chat-action-btn" onClick={onOpenGroupSettings} title="Cài đặt nhóm">⚙️</button>
           )}
         </div>
       </header>
-
-      <main className="chat-message-area">
-        <MessageList
-          messages={messages}
-          currentUserId={currentUserId}
-          onReply={handleReply}
-          onEdit={handleEdit}
-          onDelete={handleDelete}
-          onReact={handleReact}
-        />
-      </main>
-
+      <div className="chat-body">
+        <main className="chat-message-area">
+          <MessageList messages={readableMessages} currentUserId={currentUserId}
+            onReply={(message) => {
+              setEditingMessage(null);
+              setReplyTo({
+                _id: message._id, sender: message.sender,
+                text: message.text || message.attachment?.name || (message.image ? "Hình ảnh" : ""),
+              });
+            }}
+            onEdit={(message) => { setReplyTo(null); setEditingMessage(message); }}
+            onDelete={(message) => socket?.emit("delete_message", { roomId, messageId: message._id })}
+            onReact={(message, emoji) => socket?.emit("react_message", { roomId, messageId: message._id, emoji })}
+          />
+        </main>
+        {showMedia && <RoomMedia key={mediaRevision} roomId={roomId} decode={decode} onClose={() => setShowMedia(false)} />}
+      </div>
       <footer className="chat-input-area">
+        {error && <p role="alert" className="chat-status">{error}</p>}
+        {!isConnected && socket && <p role="status" className="chat-status">Đang kết nối lại…</p>}
+        {!room.isGroup && encryption?.error && <p role="alert" className="chat-status">{encryption.error}</p>}
         <MessageInput
-          onSendMessage={handleSendMessage}
-          replyTo={replyTo}
-          onCancelReply={handleCancelReply}
-          editingMessage={editingMessage}
-          onEditMessage={handleEditMessage}
-          onCancelEdit={handleCancelEdit}
+          onSendMessage={(text, attachment, reply) => send("send_message", async () => {
+            const content = { text, attachment, replyTo: reply };
+            return room.isGroup ? content : {
+              encrypted: await encrypt(content), hasAttachment: Boolean(attachment),
+            };
+          })}
+          onEditMessage={(messageId, text) => send("edit_message", async () => room.isGroup
+            ? { messageId, newText: text }
+            : { messageId, encryptedEdit: await encrypt({ text }, messageId) })}
+          replyTo={replyTo} onCancelReply={() => setReplyTo(null)}
+          editingMessage={editingMessage} onCancelEdit={() => setEditingMessage(null)}
         />
       </footer>
     </div>

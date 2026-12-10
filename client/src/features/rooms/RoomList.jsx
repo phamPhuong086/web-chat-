@@ -6,8 +6,10 @@
 
 import { useState, useEffect } from "react";
 import api from "../../config/api";
+import { useSocket } from "../../context/SocketContext";
 
 export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, onOpenCreateGroup }) {
+  const { socket } = useSocket();
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(false);
   const [showDirectChatModal, setShowDirectChatModal] = useState(false);
@@ -35,6 +37,23 @@ export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, 
   useEffect(() => {
     fetchRooms();
   }, []);
+
+  useEffect(() => {
+    if (!socket) return;
+    const update = (room) => setRooms((current) =>
+      [room, ...current.filter((item) => item._id !== room._id)]);
+    const remove = ({ roomId }) => setRooms((current) =>
+      current.filter((room) => room._id !== roomId));
+    const refresh = () => api.get("/rooms").then(({ data }) => setRooms(data)).catch(() => {});
+    socket.on("room_changed", update);
+    socket.on("room_removed", remove);
+    socket.on("connect", refresh);
+    return () => {
+      socket.off("room_changed", update);
+      socket.off("room_removed", remove);
+      socket.off("connect", refresh);
+    };
+  }, [socket]);
 
   // Tìm kiếm người dùng để mở chat 1-1
   const handleSearchUsers = async (e) => {

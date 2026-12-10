@@ -7,6 +7,7 @@
 const express = require("express");
 const router = express.Router();
 const bcrypt = require("bcryptjs");
+const { createHash, createPublicKey } = require("node:crypto");
 const { authMiddleware } = require("../middleware/auth");
 const { User } = require("../models");
 
@@ -105,8 +106,28 @@ router.get("/search", authMiddleware, async (req, res) => {
 // PUT /api/users/public-key - Cập nhật Public Key E2EE
 router.put("/public-key", authMiddleware, async (req, res) => {
   try {
-    const { publicKey } = req.body;
-    await User.findByIdAndUpdate(req.user.id, { publicKey: publicKey || "" });
+    const { publicKey, keyId } = req.body;
+    if (typeof publicKey !== "string" || publicKey.length > 512) {
+      return res.status(400).json({ message: "Khóa công khai không hợp lệ" });
+    }
+    const bytes = Buffer.from(publicKey, "base64");
+    const fingerprint = createHash("sha256").update(bytes).digest("hex");
+    let key;
+    try {
+      key = createPublicKey({ key: bytes, format: "der", type: "spki" });
+    } catch {
+      return res.status(400).json({ message: "Khóa công khai không hợp lệ" });
+    }
+    if (keyId !== fingerprint || key.asymmetricKeyType !== "rsa" ||
+        key.asymmetricKeyDetails.modulusLength !== 2048 ||
+        bytes.toString("base64") !== publicKey ||
+        !bytes.equals(key.export({ type: "spki", format: "der" }))) {
+      return res.status(400).json({ message: "Khóa công khai không hợp lệ" });
+    }
+    await User.findByIdAndUpdate(req.user.id, {
+      publicKey,
+      [`deviceKeys.${keyId}`]: publicKey,
+    });
     return res.json({ message: "Lưu Public Key thành công" });
   } catch (error) {
     console.error("Lỗi lưu public key:", error);
@@ -118,11 +139,15 @@ router.put("/public-key", authMiddleware, async (req, res) => {
 router.get("/:userId/public-key", authMiddleware, async (req, res) => {
   try {
     const { userId } = req.params;
-    const user = await User.findById(userId).select("publicKey username");
+    const user = await User.findById(userId).select("publicKey deviceKeys");
     if (!user) {
       return res.status(404).json({ message: "Không tìm thấy người dùng" });
     }
-    return res.json({ userId: user._id, publicKey: user.publicKey || "" });
+    return res.json({
+      userId: user._id,
+      publicKey: user.publicKey || "",
+      deviceKeys: Object.fromEntries(user.deviceKeys || []),
+    });
   } catch (error) {
     console.error("Lỗi lấy public key:", error);
     return res.status(500).json({ message: "Lỗi hệ thống: " + error.message });

@@ -4,13 +4,14 @@
  * @description Root Component kết nối các Module tính năng của A, B, C
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./App.css";
 import api from "./config/api";
 
 import { useAuth } from "./context/AuthContext";
 import { useSocket } from "./context/SocketContext";
 import useWebRTC from "./hooks/useWebRTC";
+import { getIdentity } from "./utils/crypto";
 
 // Module Thành viên A
 import AuthScreen from "./features/auth/AuthScreen";
@@ -46,7 +47,7 @@ const DEMO_ROOM = {
 };
 
 export default function App() {
-  const { user: realUser, logout } = useAuth();
+  const { user: realUser, token, logout } = useAuth();
   const { socket } = useSocket();
 
   // Chỉ bật chế độ xem thử khi URL có ?demo=true
@@ -68,6 +69,49 @@ export default function App() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false);
   const [isGroupSettingsOpen, setIsGroupSettingsOpen] = useState(false);
+  const [encryption, setEncryption] = useState(null);
+  const userId = realUser?.id;
+
+  useEffect(() => {
+    if (!userId || !token) return;
+    let active = true;
+    async function registerDevice() {
+      try {
+        const identity = await getIdentity(userId);
+        if (!active) return;
+        const { keyId, publicKey } = identity;
+        await api.put("/users/public-key", { keyId, publicKey }, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (active) setEncryption({ userId, identity });
+      } catch (error) {
+        if (active) setEncryption({ userId, error: error.response?.data?.message || error.message });
+      }
+    }
+    registerDevice();
+    socket?.on("connect", registerDevice);
+    return () => {
+      active = false;
+      socket?.off("connect", registerDevice);
+    };
+  }, [userId, token, socket]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const updateRoom = (room) => {
+      setSelectedRoom((current) => current?._id === room._id ? room : current);
+    };
+    const removeRoom = ({ roomId }) => {
+      setSelectedRoom((current) => current?._id === roomId ? null : current);
+      setIsGroupSettingsOpen(false);
+    };
+    socket.on("room_changed", updateRoom);
+    socket.on("room_removed", removeRoom);
+    return () => {
+      socket.off("room_changed", updateRoom);
+      socket.off("room_removed", removeRoom);
+    };
+  }, [socket]);
 
   // Hook WebRTC của thành viên C
   const {
@@ -101,7 +145,7 @@ export default function App() {
     if (!selectedRoom) return;
 
     // Chỉ hỗ trợ gọi điện trong phòng có đúng 2 thành viên
-    if (selectedRoom.members?.length !== 2) {
+    if (selectedRoom.isGroup || selectedRoom.members?.length !== 2) {
       alert("Chỉ hỗ trợ gọi P2P cho cuộc trò chuyện 1-1");
       return;
     }
@@ -146,9 +190,6 @@ export default function App() {
       setSelectedRoom(res.data);
       setActiveTab("rooms");
 
-      if (socket) {
-        socket.emit("join_created_room", { roomId: res.data._id });
-      }
     } catch (err) {
       alert(
         "Lỗi khi mở phòng chat: " +
@@ -162,9 +203,6 @@ export default function App() {
     setSelectedRoom(newGroup);
     setActiveTab("rooms");
 
-    if (socket) {
-      socket.emit("join_created_room", { roomId: newGroup._id });
-    }
   };
 
   return (
@@ -311,7 +349,9 @@ export default function App() {
 
       <div className="main-chat-area">
         <ChatWindow
+          key={selectedRoom?._id}
           room={selectedRoom}
+          encryption={encryption?.userId === userId ? encryption : null}
           currentUserId={user.id}
           onStartCall={handleStartCall}
           onOpenGroupSettings={() =>

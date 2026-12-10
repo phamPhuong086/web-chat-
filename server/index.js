@@ -50,6 +50,7 @@ const io = new Server(server, {
 
 // 5. Nạp cấu hình Socket
 initSocketServer(io);
+app.set("io", io);
 
 // 6. Lắng nghe kết nối
 server.listen(PORT, () => {
