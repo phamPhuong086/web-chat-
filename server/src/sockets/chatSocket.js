@@ -1,5 +1,5 @@
 const { isObjectIdOrHexString: isValidId } = require("mongoose");
-const { Message, Room } = require("../models");
+const { Message, Room, User } = require("../models");
 const { withRoomAccess } = require("../utils/roomAccess");
 
 const MAX_TEXT = 20_000;
@@ -34,7 +34,7 @@ function readAttachment(value) {
 function registerChatSocket(io, socket) {
   const { id: myId, username: myUsername } = socket.userData;
   const findRoom = (roomId) => isValidId(roomId)
-    ? Room.findOne({ _id: roomId, members: myId }).select("isGroup members").lean()
+    ? Room.findOne({ _id: roomId, members: myId }).select("isGroup members requestState requestRecipient").lean()
     : null;
 
   // Personal Socket.IO rooms contain only authenticated sockets for that user.
@@ -108,7 +108,26 @@ function registerChatSocket(io, socket) {
         Object.assign(content, { encrypted: envelope, hasAttachment: hasAttachment === true });
       }
 
-      const message = await Message.create({ roomID: roomId, sender: myUsername, senderId: myId, ...content });
+      const message = await withRoomAccess(roomId, async () => {
+        const current = await findRoom(roomId);
+        if (!current || ["pending", "declined"].includes(current.requestState)) return null;
+        const fields = { roomID: roomId, sender: myUsername, senderId: myId, ...content };
+        if (current.isGroup || current.requestState === "accepted") return Message.create(fields);
+        const peer = current.members.find((id) => String(id) !== myId);
+        const friends = await User.exists({ _id: myId, friends: peer });
+        const saved = await Message.create(fields);
+        try {
+          const updated = await Room.findByIdAndUpdate(roomId, {
+            requestState: friends ? "accepted" : "pending", requestRecipient: peer,
+          }, { new: true }).populate("members", "username avatar isOnline bio");
+          io.to(current.members.map(String)).emit("room_changed", updated);
+        } catch (error) {
+          await Message.deleteOne({ _id: saved._id });
+          throw error;
+        }
+        return saved;
+      });
+      if (!message) return respond({ error: "Bạn chỉ có thể nhắn tiếp khi lời nhắn được chấp nhận." });
       await broadcast(roomId, "receive_message", message);
       respond({ ok: true });
     } catch (error) {
@@ -122,6 +141,7 @@ function registerChatSocket(io, socket) {
     try {
       const room = await findRoom(roomId);
       if (!room || !isValidId(messageId)) return respond({ error: "Bạn không có quyền sửa tin nhắn" });
+      if (["pending", "declined"].includes(room.requestState)) return respond({ error: "Hội thoại chưa được chấp nhận." });
 
       const envelope = room.isGroup ? null : readEnvelope(encryptedEdit, 180_000);
       if (room.isGroup

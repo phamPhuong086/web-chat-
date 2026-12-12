@@ -19,6 +19,17 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
   const [accessDenied, setAccessDenied] = useState(false);
   const roomId = room?._id;
   const identity = encryption?.identity;
+  const waiting = room?.requestState === "pending";
+  const declined = room?.requestState === "declined";
+  const incomingRequest = waiting && room.requestRecipient === currentUserId;
+
+  async function decideRequest(decision) {
+    try {
+      await api.post(`/rooms/${roomId}/request`, { decision });
+    } catch (err) {
+      setError(err.response?.data?.message || "Không thể xử lý lời nhắn.");
+    }
+  }
 
   useEffect(() => {
     if (!roomId || !socket) return;
@@ -202,7 +213,15 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
         {error && <p role="alert" className="chat-status">{error}</p>}
         {!isConnected && socket && <p role="status" className="chat-status">Đang kết nối lại…</p>}
         {!room.isGroup && encryption?.error && <p role="alert" className="chat-status">{encryption.error}</p>}
-        <MessageInput
+        {incomingRequest ? (
+          <div className="chat-status">
+            <p>Bạn có muốn nhận tin nhắn từ người này?</p>
+            <button type="button" onClick={() => decideRequest("accepted")}>Chấp nhận</button>
+            <button type="button" onClick={() => decideRequest("declined")}>Từ chối</button>
+          </div>
+        ) : waiting || declined ? (
+          <p className="chat-status">{declined ? "Lời nhắn đã bị từ chối." : "Đã gửi lời nhắn. Đang chờ người nhận chấp nhận."}</p>
+        ) : <MessageInput
           onSendMessage={(text, attachment, reply) => send("send_message", async () => {
             const content = { text, attachment, replyTo: reply };
             return room.isGroup ? content : {
@@ -214,7 +233,7 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
             : { messageId, encryptedEdit: await encrypt({ text }, messageId) })}
           replyTo={replyTo} onCancelReply={() => setReplyTo(null)}
           editingMessage={editingMessage} onCancelEdit={() => setEditingMessage(null)}
-        />
+        />}
       </footer>
     </div>
   );

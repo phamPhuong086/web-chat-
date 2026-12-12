@@ -49,6 +49,8 @@ const roomSchema = new mongoose.Schema(
         ref: "User",
       },
     ],
+    requestState: { type: String, enum: ["draft", "pending", "accepted", "declined"] },
+    requestRecipient: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true }
 );

@@ -11,6 +11,9 @@ import { useSocket } from "../../context/SocketContext";
 export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, onOpenCreateGroup }) {
   const { socket } = useSocket();
   const [rooms, setRooms] = useState([]);
+  const [showRequests, setShowRequests] = useState(false);
+  const incoming = (room) => room.requestState === "pending" && room.requestRecipient === currentUserId;
+  const visibleRooms = rooms.filter((room) => incoming(room) === showRequests);
   const [loading, setLoading] = useState(false);
   const [showDirectChatModal, setShowDirectChatModal] = useState(false);
   const [searchUserKeyword, setSearchUserKeyword] = useState("");
@@ -25,7 +28,8 @@ export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, 
       setRooms(res.data || []);
       // Nếu chưa chọn phòng và đã có danh sách, có thể chọn phòng đầu tiên
       if (!selectedRoomId && res.data && res.data.length > 0) {
-        onSelectRoom(res.data[0]);
+        const first = res.data.find((room) => !incoming(room));
+        if (first) onSelectRoom(first);
       }
     } catch (err) {
       console.error("Lỗi khi tải danh sách phòng:", err);
@@ -116,10 +120,16 @@ export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, 
       </div>
 
       {/* Danh sách phòng */}
+      <div>
+        <button type="button" aria-pressed={!showRequests} onClick={() => setShowRequests(false)}>Hội thoại</button>
+        <button type="button" aria-pressed={showRequests} onClick={() => setShowRequests(true)}>
+          Tin nhắn chờ ({rooms.filter(incoming).length})
+        </button>
+      </div>
       <div style={{ flex: 1, overflowY: "auto" }}>
         {loading ? (
           <p style={{ padding: 16, color: "#888", fontSize: 14, textAlign: "center" }}>Đang tải danh sách...</p>
-        ) : rooms.length === 0 ? (
+        ) : showRequests && !visibleRooms.length ? <p>Không có tin nhắn chờ.</p> : visibleRooms.length === 0 ? (
           <div style={{ padding: 20, textAlign: "center", color: "#888" }}>
             <p style={{ margin: "0 0 10px 0", fontSize: 14 }}>Chưa có cuộc trò chuyện nào.</p>
             <button
@@ -130,7 +140,7 @@ export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, 
             </button>
           </div>
         ) : (
-          rooms.map((room) => {
+          visibleRooms.map((room) => {
             const isSelected = selectedRoomId === room._id;
             const otherMember = !room.isGroup
               ? room.members?.find((m) => (m._id || m) !== currentUserId)

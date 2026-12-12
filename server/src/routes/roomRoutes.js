@@ -13,7 +13,9 @@ const { withRoomAccess } = require("../utils/roomAccess");
 // GET /api/rooms - Lấy danh sách các phòng mà user hiện tại đang tham gia
 router.get("/", authMiddleware, async (req, res) => {
   try {
-    const rooms = await Room.find({ members: req.user.id })
+    const rooms = await Room.find({ members: req.user.id,
+      $nor: [{ requestRecipient: req.user.id, requestState: { $in: ["draft", "declined"] } }],
+    })
       .populate("members", "username avatar isOnline bio")
       .sort({ updatedAt: -1, createdAt: -1 });
 
@@ -55,6 +57,8 @@ router.post("/", authMiddleware, async (req, res) => {
       }).populate("members", "username avatar isOnline bio");
 
       if (existingRoom) {
+        if (existingRoom.requestState === "declined")
+          return res.status(403).json({ message: "Lời nhắn đã bị từ chối." });
         return res.json(existingRoom);
       }
 
@@ -62,10 +66,12 @@ router.post("/", authMiddleware, async (req, res) => {
       const newRoom = new Room({
         isGroup: false,
         members: [myId, targetId],
+        requestState: targetUser.friends.some((id) => String(id) === myId) ? "accepted" : "draft",
+        requestRecipient: targetId,
       });
       await newRoom.save();
       await newRoom.populate("members", "username avatar isOnline bio");
-      req.app.get("io")?.to(newRoom.members.map((member) => String(member._id)))
+      req.app.get("io")?.to(newRoom.requestState === "draft" ? myId : newRoom.members.map((member) => String(member._id)))
         .emit("room_changed", newRoom);
 
       return res.status(201).json(newRoom);
@@ -97,6 +103,27 @@ router.post("/", authMiddleware, async (req, res) => {
 });
 
 // PUT /api/rooms/:roomId - Cập nhật thông tin nhóm chat (chỉ creator)
+router.post("/:roomId/request", authMiddleware, async (req, res) => {
+  const { decision } = req.body;
+  if (!["accepted", "declined"].includes(decision)) return res.sendStatus(400);
+  try {
+    const room = await Room.findOneAndUpdate({
+      _id: req.params.roomId, isGroup: false, members: req.user.id,
+      requestState: "pending", requestRecipient: req.user.id,
+    }, { requestState: decision }, { new: true }).populate("members", "username avatar isOnline bio");
+    if (!room) return res.status(409).json({ message: "Lời nhắn không còn chờ bạn xử lý." });
+    const io = req.app.get("io");
+    for (const member of room.members) {
+      const id = String(member._id);
+      if (id === req.user.id && decision === "declined") io?.to(id).emit("room_removed", { roomId: String(room._id) });
+      else io?.to(id).emit("room_changed", room);
+    }
+    return res.json(room);
+  } catch {
+    return res.status(500).json({ message: "Không thể xử lý lời nhắn." });
+  }
+});
+
 router.put("/:roomId", authMiddleware, async (req, res) => {
   try {
     const { roomId } = req.params;
