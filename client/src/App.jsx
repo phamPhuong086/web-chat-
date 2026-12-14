@@ -1,7 +1,7 @@
+
 /**
  * @file App.jsx
  * @description Root Component kết nối các Module tính năng của A, B, C
- * @assigned_to Bộ khung điều phối (Thành viên A phụ trách cấu trúc)
  */
 
 import { useState, useEffect } from "react";
@@ -14,14 +14,17 @@ import {
   Sun,
   Moon,
 } from "lucide-react";
+
 import "./App.css";
 import "./styles/memberA.css";
 import api from "./config/api";
+
 import { useAuth } from "./context/AuthContext";
 import { useSocket } from "./context/SocketContext";
 import useWebRTC from "./hooks/useWebRTC";
+import { getIdentity } from "./utils/crypto";
 
-// Module Thành viên A:
+// Module Thành viên A
 import AuthScreen from "./features/auth/AuthScreen";
 import ProfileModal from "./features/profile/ProfileModal";
 import FriendList from "./features/friends/FriendList";
@@ -30,17 +33,42 @@ import RoomList from "./features/rooms/RoomList";
 import CreateGroupModal from "./features/rooms/CreateGroupModal";
 import GroupSettingsModal from "./features/rooms/GroupSettingsModal";
 
-// Module Thành viên B:
+// Module Thành viên B
 import ChatWindow from "./features/chat/ChatWindow";
 
-// Module Thành viên C:
+// Module Thành viên C
 import CallOverlay from "./features/calls/CallOverlay";
 import CallIncomingModal from "./features/calls/CallIncomingModal";
 
+// ========================================
+// DỮ LIỆU GIẢ DÙNG ĐỂ XEM THỬ GIAO DIỆN
+// ========================================
+
+const DEMO_USER = {
+  id: "demo-user-1",
+  username: "Phuong",
+  avatar: "",
+};
+
+const DEMO_ROOM = {
+  _id: "demo-room-1",
+  name: "Minh Anh",
+  isGroup: false,
+  members: ["demo-user-1", "demo-user-2"],
+};
+
 export default function App() {
-  const { user, logout } = useAuth();
+  const { user: realUser, token, logout } = useAuth();
   const { socket } = useSocket();
 
+  // Chỉ bật chế độ xem thử khi URL có ?demo=true
+  const isDemo =
+    new URLSearchParams(window.location.search).get("demo") === "true";
+
+  // Ưu tiên tài khoản thật nếu đã đăng nhập
+  const user = realUser || (isDemo ? DEMO_USER : null);
+
+  // Tab bên trái
   // Chế độ màu tối / sáng (mặc định tối, lưu vào localStorage)
   const [theme, setTheme] = useState(() => localStorage.getItem("chat_theme") || "dark");
 
@@ -54,17 +82,63 @@ export default function App() {
   };
 
   // Tab chuyển đổi ở thanh bên: "rooms" | "friends" | "requests" (Của A)
+
   const [activeTab, setActiveTab] = useState("rooms");
 
-  // Quản lý phòng đang chọn (Của A truyền cho B)
-  const [selectedRoom, setSelectedRoom] = useState(null);
+  // Phòng chat đang chọn
+  const [selectedRoom, setSelectedRoom] = useState(
+    isDemo && !realUser ? DEMO_ROOM : null
+  );
 
-  // Trạng thái mở các Modal của A
+  // Quản lý Modal
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false);
   const [isGroupSettingsOpen, setIsGroupSettingsOpen] = useState(false);
+  const [encryption, setEncryption] = useState(null);
+  const userId = realUser?.id;
 
-  // Hook WebRTC của C
+  useEffect(() => {
+    if (!userId || !token) return;
+    let active = true;
+    async function registerDevice() {
+      try {
+        const identity = await getIdentity(userId);
+        if (!active) return;
+        const { keyId, publicKey } = identity;
+        await api.put("/users/public-key", { keyId, publicKey }, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (active) setEncryption({ userId, identity });
+      } catch (error) {
+        if (active) setEncryption({ userId, error: error.response?.data?.message || error.message });
+      }
+    }
+    registerDevice();
+    socket?.on("connect", registerDevice);
+    return () => {
+      active = false;
+      socket?.off("connect", registerDevice);
+    };
+  }, [userId, token, socket]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const updateRoom = (room) => {
+      setSelectedRoom((current) => current?._id === room._id ? room : current);
+    };
+    const removeRoom = ({ roomId }) => {
+      setSelectedRoom((current) => current?._id === roomId ? null : current);
+      setIsGroupSettingsOpen(false);
+    };
+    socket.on("room_changed", updateRoom);
+    socket.on("room_removed", removeRoom);
+    return () => {
+      socket.off("room_changed", updateRoom);
+      socket.off("room_removed", removeRoom);
+    };
+  }, [socket]);
+
+  // Hook WebRTC của thành viên C
   const {
     callActive,
     callType,
@@ -81,22 +155,53 @@ export default function App() {
     toggleVideo,
   } = useWebRTC(socket, user?.id);
 
-  // 1. Nếu chưa đăng nhập -> Hiển thị Màn hình Auth (Do A phụ trách)
+  // Chưa đăng nhập và không bật chế độ demo
   if (!user) {
     return <AuthScreen theme={theme} onToggleTheme={toggleTheme} />;
   }
 
-  // 2. Kích hoạt cuộc gọi WebRTC tới thành viên trong phòng (Do C phụ trách)
+  // Xử lý gọi điện
   const handleStartCall = (type) => {
-    if (!selectedRoom) return;
-    // Tìm đối phương trong phòng chat 1-1
-    const target = selectedRoom.members?.find((m) => (m._id || m) !== user.id);
-    const targetId = target?._id || target;
-    if (targetId) {
-      startCall(targetId, type);
-    } else {
-      alert("Chỉ hỗ trợ gọi P2P cho cuộc trò chuyện 1-1");
+    if (isDemo) {
+      alert("Chế độ xem thử không hỗ trợ gọi điện.");
+      return;
     }
+
+    if (!selectedRoom) return;
+
+    // Chỉ hỗ trợ gọi điện trong phòng có đúng 2 thành viên
+    if (selectedRoom.isGroup || selectedRoom.members?.length !== 2) {
+      alert("Chỉ hỗ trợ gọi P2P cho cuộc trò chuyện 1-1");
+      return;
+    }
+
+    // Chuẩn hóa ID người dùng hiện tại
+    const currentUserId = String(user.id);
+
+    // Tìm ID của người còn lại
+    const target = selectedRoom.members.find(
+      (m) => String(m._id || m) !== currentUserId
+    );
+
+    const targetId = target?._id || target;
+
+    // Kiểm tra ID người nhận trước khi gọi
+    if (targetId && String(targetId) !== currentUserId) {
+      startCall(String(targetId), type);
+    } else {
+      alert("Không tìm thấy người nhận cuộc gọi");
+    }
+  };
+
+  // Đăng xuất
+  const handleLogout = () => {
+    if (!isDemo) {
+      logout();
+    }
+
+    setSelectedRoom(null);
+    window.history.replaceState({}, "", "/");
+    window.location.reload();
   };
 
   // Mở phòng chat 1-1 với bạn bè
@@ -106,13 +211,15 @@ export default function App() {
         isGroup: false,
         memberIds: [friendId],
       });
+
       setSelectedRoom(res.data);
       setActiveTab("rooms");
-      if (socket) {
-        socket.emit("join_created_room", { roomId: res.data._id });
-      }
+
     } catch (err) {
-      alert("Lỗi khi mở phòng chat: " + (err.response?.data?.message || err.message));
+      alert(
+        "Lỗi khi mở phòng chat: " +
+          (err.response?.data?.message || err.message)
+      );
     }
   };
 
@@ -120,15 +227,18 @@ export default function App() {
   const handleGroupCreated = (newGroup) => {
     setSelectedRoom(newGroup);
     setActiveTab("rooms");
-    if (socket) {
-      socket.emit("join_created_room", { roomId: newGroup._id });
-    }
+
   };
 
   return (
     <div className="app-container">
-      {/* CỘT BÊN TRÁI: Thanh điều hướng, bạn bè và danh sách phòng (Module A) */}
+
+      {/* ================================= */}
+      {/* SIDEBAR - THÀNH VIÊN A */}
+      {/* ================================= */}
+
       <div className="sidebar">
+
         <div className="sidebar-header">
           <div className="a-user-chip">
             <div className="a-avatar">
@@ -173,30 +283,36 @@ export default function App() {
             >
               <LogOut size={17} />
             </button>
+
           </div>
         </div>
 
-        {/* Tab chuyển đổi tính năng của A */}
+        {/* Các tab */}
         <div className="sidebar-tabs">
           <button
             type="button"
             className={`sidebar-tab-btn ${activeTab === "rooms" ? "active" : ""}`}
+
             onClick={() => setActiveTab("rooms")}
           >
             <MessageSquare size={15} />
             Chat
           </button>
+
           <button
             type="button"
             className={`sidebar-tab-btn ${activeTab === "friends" ? "active" : ""}`}
+
             onClick={() => setActiveTab("friends")}
           >
             <Users size={15} />
             Bạn Bè
           </button>
+
           <button
             type="button"
             className={`sidebar-tab-btn ${activeTab === "requests" ? "active" : ""}`}
+
             onClick={() => setActiveTab("requests")}
           >
             <UserPlus size={15} />
@@ -206,67 +322,133 @@ export default function App() {
 
         {/* Nội dung thanh bên theo Tab */}
         <div className="sidebar-content a-scroll">
+
           {activeTab === "rooms" && (
-            <RoomList
-              currentUserId={user.id}
-              selectedRoomId={selectedRoom?._id}
-              onSelectRoom={(room) => setSelectedRoom(room)}
-              onOpenCreateGroup={() => setIsCreateGroupOpen(true)}
-            />
+            isDemo ? (
+              <div style={{ padding: 12 }}>
+                <button
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    background: "#e0e7ff",
+                    padding: 14,
+                  }}
+                  onClick={() => setSelectedRoom(DEMO_ROOM)}
+                >
+                  <strong>👤 Minh Anh</strong>
+
+                  <div style={{ fontSize: 12, color: "#64748b" }}>
+                    Cuộc trò chuyện mẫu
+                  </div>
+                </button>
+              </div>
+            ) : (
+              <RoomList
+                currentUserId={user.id}
+                selectedRoomId={selectedRoom?._id}
+                onSelectRoom={(room) => setSelectedRoom(room)}
+                onOpenCreateGroup={() => setIsCreateGroupOpen(true)}
+              />
+            )
           )}
 
           {activeTab === "friends" && (
-            <FriendList
-              onSelectFriendToChat={handleSelectFriendToChat}
-            />
+            isDemo ? (
+              <p style={{ padding: 16, color: "#64748b" }}>
+                Danh sách bạn bè sẽ hiển thị tại đây.
+              </p>
+            ) : (
+              <FriendList
+                onSelectFriendToChat={handleSelectFriendToChat}
+              />
+            )
           )}
 
-          {activeTab === "requests" && <FriendRequests />}
+          {activeTab === "requests" && (
+            isDemo ? (
+              <p style={{ padding: 16, color: "#64748b" }}>
+                Danh sách lời mời sẽ hiển thị tại đây.
+              </p>
+            ) : (
+              <FriendRequests />
+            )
+          )}
+
         </div>
       </div>
 
-      {/* KHUNG CHÍNH Ở GIỮA: Cửa sổ Chat thời gian thực (Module B) */}
+      {/* ================================= */}
+      {/* CHAT WINDOW - THÀNH VIÊN B */}
+      {/* ================================= */}
+
       <div className="main-chat-area">
         <ChatWindow
+          key={selectedRoom?._id}
           room={selectedRoom}
+          encryption={encryption?.userId === userId ? encryption : null}
           currentUserId={user.id}
           onStartCall={handleStartCall}
-          onOpenGroupSettings={() => setIsGroupSettingsOpen(true)}
+          onOpenGroupSettings={() =>
+            setIsGroupSettingsOpen(true)
+          }
         />
       </div>
 
-      {/* CÁC MODAL HỖ TRỢ CỦA A */}
-      <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
-      <CreateGroupModal
-        isOpen={isCreateGroupOpen}
-        onClose={() => setIsCreateGroupOpen(false)}
-        onGroupCreated={handleGroupCreated}
-      />
-      <GroupSettingsModal
-        isOpen={isGroupSettingsOpen}
-        onClose={() => setIsGroupSettingsOpen(false)}
-        room={selectedRoom}
-        currentUserId={user.id}
-        onGroupUpdated={(updated) => setSelectedRoom(updated)}
-      />
 
-      {/* CÁC COMPONENT GỌI WEBRTC CỦA C */}
-      <CallIncomingModal
-        incomingCall={incomingCall}
-        onAcceptCall={acceptCall}
-        onRejectCall={rejectCall}
-      />
-      <CallOverlay
-        callActive={callActive}
-        callType={callType}
-        localStream={localStream}
-        remoteStream={remoteStream}
-        onEndCall={endCall}
-        isMuted={isMuted}
-        onToggleMute={toggleMute}
-        isVideoOff={isVideoOff}
-        onToggleVideo={toggleVideo}
-      />
+      {/* MODAL - THÀNH VIÊN A */}
+      {/* ================================= */}
+
+      {!isDemo && (
+        <>
+          <ProfileModal
+            isOpen={isProfileOpen}
+            onClose={() => setIsProfileOpen(false)}
+          />
+
+          <CreateGroupModal
+            isOpen={isCreateGroupOpen}
+            onClose={() => setIsCreateGroupOpen(false)}
+            onGroupCreated={handleGroupCreated}
+          />
+
+          <GroupSettingsModal
+            isOpen={isGroupSettingsOpen}
+            onClose={() => setIsGroupSettingsOpen(false)}
+            room={selectedRoom}
+            currentUserId={user.id}
+            onGroupUpdated={(updated) =>
+              setSelectedRoom(updated)
+            }
+          />
+        </>
+      )}
+
+      {/* ================================= */}
+      {/* WEBRTC - THÀNH VIÊN C */}
+      {/* ================================= */}
+
+      {!isDemo && (
+        <>
+          <CallIncomingModal
+            incomingCall={incomingCall}
+            onAcceptCall={acceptCall}
+            onRejectCall={rejectCall}
+          />
+
+          <CallOverlay
+            callActive={callActive}
+            callType={callType}
+            localStream={localStream}
+            remoteStream={remoteStream}
+            onEndCall={endCall}
+            isMuted={isMuted}
+            onToggleMute={toggleMute}
+            isVideoOff={isVideoOff}
+            onToggleVideo={toggleVideo}
+          />
+        </>
+      )}
+
     </div>
   );
 }

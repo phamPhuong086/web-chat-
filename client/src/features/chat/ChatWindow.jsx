@@ -1,142 +1,263 @@
-/**
- * @file ChatWindow.jsx
- * @description Cửa sổ chat chính (Hiển thị Header phòng chat, danh sách tin nhắn và khung soạn thảo)
- * @assigned_to Thành viên B (phối hợp với C ở nút gọi thoại/video)
- */
-
-import { useState, useEffect } from "react";
-import { Phone, Video, Settings, Users, MessageSquare } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Images } from "lucide-react";
+import api from "../../config/api";
 import { useSocket } from "../../context/SocketContext";
+import { decryptMessage, encryptMessage, messageContext } from "../../utils/crypto";
 import MessageList from "./MessageList";
 import MessageInput from "./MessageInput";
+import RoomMedia from "./RoomMedia";
 
-export default function ChatWindow({ room, currentUserId, onStartCall, onOpenGroupSettings }) {
-  const { socket } = useSocket();
+export default function ChatWindow({ room, currentUserId, encryption, onStartCall, onOpenGroupSettings }) {
+  const { socket, isConnected } = useSocket();
   const [messages, setMessages] = useState([]);
+  const [readableMessages, setReadableMessages] = useState([]);
+  const [replyTo, setReplyTo] = useState(null);
+  const [editingMessage, setEditingMessage] = useState(null);
+  const [showMedia, setShowMedia] = useState(false);
+  const [mediaRevision, setMediaRevision] = useState(0);
+  const [error, setError] = useState("");
+  const [accessDenied, setAccessDenied] = useState(false);
+  const olderCursor = useRef(undefined);
+  const olderRequest = useRef(null);
+  useEffect(() => () => olderRequest.current?.abort(), []);
+  async function loadOlder() {
+    const before = olderCursor.current;
+    if (!before || olderRequest.current) return;
+    const controller = new AbortController();
+    olderRequest.current = controller;
+    try {
+      const { data } = await api.get(`/messages/${roomId}`, { params: { before }, signal: controller.signal });
+      if (controller.signal.aborted) return;
+      olderCursor.current = data.hasMore ? data.messages[0]._id : null;
+      setMessages((current) => {
+        const ids = new Set(current.map((message) => message._id));
+        return [...data.messages.filter((message) => !ids.has(message._id)), ...current];
+      });
+    } catch {
+      if (!controller.signal.aborted) setError("Không thể tải tin cũ. Cuộn lên để thử lại.");
+    } finally {
+      olderRequest.current = null;
+    }
+  }
+  const roomId = room?._id;
+  const identity = encryption?.identity;
+  const waiting = room?.requestState === "pending";
+  const declined = room?.requestState === "declined";
+  const incomingRequest = waiting && room.requestRecipient === currentUserId;
+
+  async function decideRequest(decision) {
+    try {
+      await api.post(`/rooms/${roomId}/request`, { decision });
+    } catch (err) {
+      setError(err.response?.data?.message || "Không thể xử lý lời nhắn.");
+    }
+  }
 
   useEffect(() => {
-    if (!room || !socket) return;
+    if (!roomId || !socket) return;
+    const sameRoom = (id) => String(id) === String(roomId);
+    const updateMessage = (id, fields) =>
+      setMessages((current) => current.map((message) => message._id === id ? { ...message, ...fields } : message));
 
-    // 1. Tham gia phòng chat
-    socket.emit("join_room", { roomId: room._id });
-
-    // 2. Tải lịch sử tin nhắn
-    const handleLoadHistory = (history) => {
-      setMessages(history);
+    const loadHistory = ({ roomId: id, messages: history, hasMore }) => {
+      if (!sameRoom(id)) return;
+      if (olderCursor.current === undefined) olderCursor.current = hasMore ? history[0]?._id : null;
+      setAccessDenied(false);
+      setError("");
+      setMessages((current) => {
+        const byId = new Map(current.map((message) => [message._id, message]));
+        history.forEach((message) => byId.set(message._id, message));
+        return [...byId.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a._id.localeCompare(b._id));
+      });
+      setMediaRevision((value) => value + 1);
     };
-
-    // 3. Nhận tin nhắn mới realtime
-    const handleReceiveMessage = (newMsg) => {
-      setMessages((prev) => [...prev, newMsg]);
+    const receive = (message) => {
+      if (!sameRoom(message.roomID)) return;
+      setMessages((current) => current.some((item) => item._id === message._id) ? current : [...current, message]);
+      if (message.hasAttachment || message.image) setMediaRevision((value) => value + 1);
     };
-
-    socket.on("load_history", handleLoadHistory);
-    socket.on("receive_message", handleReceiveMessage);
-
-    return () => {
-      socket.off("load_history", handleLoadHistory);
-      socket.off("receive_message", handleReceiveMessage);
+    const edit = ({ roomId: id, messageId, newText, editedAt, encryptedEdit }) => {
+      if (sameRoom(id)) updateMessage(messageId, { text: newText, editedAt, encryptedEdit, edited: true });
     };
-  }, [room, socket]);
+    const remove = ({ roomId: id, messageId }) => {
+      if (!sameRoom(id)) return;
+      updateMessage(messageId, {
+        deleted: true, image: null, text: "", attachment: null, encrypted: null, encryptedEdit: null, replyTo: null,
+      });
+      setMediaRevision((value) => value + 1);
+    };
+    const react = ({ roomId: id, messageId, reactions }) => {
+      if (sameRoom(id)) updateMessage(messageId, { reactions });
+    };
+    const roomError = ({ roomId: id, message, forbidden }) => {
+      if (id && !sameRoom(id)) return;
+      setError(message);
+      if (forbidden) {
+        setAccessDenied(true);
+        setMessages([]);
+        setReadableMessages([]);
+        setShowMedia(false);
+      }
+    };
+    const join = () => socket.emit("join_room", { roomId });
+    const handlers = {
+      load_history: loadHistory, receive_message: receive, message_edited: edit,
+      message_deleted: remove, reaction_update: react, chat_error: roomError, connect: join,
+    };
+    Object.entries(handlers).forEach(([event, handler]) => socket.on(event, handler));
+    if (socket.connected) join();
+    return () => Object.entries(handlers).forEach(([event, handler]) => socket.off(event, handler));
+  }, [roomId, socket]);
 
-  if (!room) {
+  const decode = useMemo(() => {
+    const decrypted = new WeakMap();
+    const read = (envelope, context) => {
+      if (!decrypted.has(envelope)) {
+        decrypted.set(envelope, decryptMessage(envelope, identity, context));
+      }
+      return decrypted.get(envelope);
+    };
+    return async (message) => {
+      if (message.deleted || !(message.encrypted || message.encryptedEdit)) return message;
+      try {
+        if (!identity) throw new Error("Thiếu khóa");
+        const content = message.encrypted
+          ? await read(message.encrypted, messageContext(roomId, message.senderId))
+          : message;
+        const { text } = message.encryptedEdit
+          ? await read(message.encryptedEdit, messageContext(roomId, message.senderId, message._id))
+          : content;
+        return { ...message, text, attachment: content.attachment, replyTo: content.replyTo };
+      } catch {
+        return {
+          ...message, text: "", attachment: null, image: null, replyTo: null, unreadable: true,
+        };
+      }
+    };
+  }, [identity, roomId]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all(messages.map(decode)).then((decoded) => {
+      if (active) setReadableMessages(decoded);
+    });
+    return () => { active = false; };
+  }, [decode, messages]);
+
+  const encrypt = useCallback(async (content, messageId) => {
+    if (!identity) throw new Error(encryption?.error || "Đang chuẩn bị khóa mã hóa. Hãy thử lại.");
+    const other = room.members.find((member) => String(member._id || member) !== currentUserId);
+    if (!other) throw new Error("Không tìm thấy người nhận.");
+    const [own, peer] = await Promise.all([
+      api.get(`/users/${currentUserId}/public-key`),
+      api.get(`/users/${other._id || other}/public-key`),
+    ]);
+    if (!Object.keys(peer.data.deviceKeys || {}).length) {
+      throw new Error("Người nhận cần đăng nhập ít nhất một lần để thiết lập khóa mã hóa.");
+    }
+    const deviceKeys = {
+      ...own.data.deviceKeys,
+      ...peer.data.deviceKeys,
+      [identity.keyId]: identity.publicKey,
+    };
+    return encryptMessage(content, deviceKeys, messageContext(roomId, currentUserId, messageId));
+  }, [currentUserId, encryption?.error, identity, room, roomId]);
+
+  async function send(event, createPayload) {
+    setError("");
+    try {
+      if (!socket?.connected) throw new Error("Đang mất kết nối. Hãy thử lại khi kết nối trở lại.");
+      const payload = await createPayload();
+      if (!socket.connected) throw new Error("Đang mất kết nối. Hãy thử lại khi kết nối trở lại.");
+      const result = await socket.timeout(10_000).emitWithAck(event, { roomId, ...payload });
+      if (!result?.ok) throw new Error(result?.error || "Máy chủ chưa xác nhận thao tác.");
+      return true;
+    } catch (error) {
+      setError(error.message === "operation has timed out"
+        ? "Máy chủ chưa xác nhận. Hãy kiểm tra hội thoại trước khi gửi lại."
+        : error.response?.data?.message || error.message);
+      return false;
+    }
+  }
+
+  const member = room?.members?.find((member) => String(member._id || member) !== currentUserId);
+  if (!room || accessDenied) {
     return (
-      <div className="a-chat-empty">
-        <div className="a-empty-icon" style={{ width: 60, height: 60 }}>
-          <MessageSquare size={28} />
-        </div>
-        <div style={{ fontSize: 15, fontWeight: 600, color: "var(--a-text)" }}>
-          Chưa chọn cuộc trò chuyện
-        </div>
-        <div style={{ fontSize: 13 }}>
-          Chọn một hội thoại ở cột bên trái để bắt đầu nhắn tin
-        </div>
+      <div className="chat-empty">
+        <div className="chat-empty-icon">💬</div>
+        <h2>{accessDenied ? error : "Chào mừng đến với Web Chat"}</h2>
+        <p>Chọn một hội thoại bên trái để bắt đầu trò chuyện.</p>
       </div>
     );
   }
 
-  const otherMember = !room.isGroup
-    ? room.members?.find((m) => String(m._id || m) !== String(currentUserId))
-    : null;
-  const displayName = room.isGroup
-    ? room.name || "Nhóm chat"
-    : otherMember?.username || room.name || "Cuộc trò chuyện";
-  const avatarUrl = room.isGroup ? room.avatar : otherMember?.avatar;
-  const isOnline = otherMember?.isOnline || false;
-
-  const handleSendMessage = (text, image, replyTo) => {
-    if (!socket) return;
-    socket.emit("send_message", { roomId: room._id, text, image, replyTo });
-  };
-
   return (
-    <div className="a-chat-shell">
-      {/* Header Cửa Sổ Chat */}
-      <div className="a-chat-header">
-        <div className="a-user-chip">
-          <div className={`a-avatar ${room.isGroup ? "" : "a-avatar-green"}`}>
-            {avatarUrl ? (
-              <img src={avatarUrl} alt={displayName} />
-            ) : room.isGroup ? (
-              <Users size={18} />
-            ) : (
-              displayName.charAt(0).toUpperCase()
-            )}
-            {!room.isGroup && (
-              <span className={`a-status-dot ${isOnline ? "online" : ""}`} />
-            )}
-          </div>
-          <div className="a-user-meta">
-            <div className="a-user-name" style={{ fontSize: 15 }}>{displayName}</div>
-            <div style={{ fontSize: 12, color: room.isGroup ? "var(--a-text-secondary)" : isOnline ? "#22c55e" : "var(--a-text-muted)" }}>
-              {room.isGroup
-                ? `${room.members?.length || 0} thành viên`
-                : isOnline
-                  ? "Đang hoạt động"
-                  : "Ngoại tuyến"}
-            </div>
+    <div className="chat-window">
+      <header className="chat-header">
+        <div className="chat-header-user">
+          <div className="chat-avatar">{(room.name || member?.username || "C")[0].toUpperCase()}</div>
+          <div className="chat-header-info">
+            <h3>{room.name || member?.username || "Cuộc trò chuyện"}</h3>
+            <span>{room.isGroup ? `${room.members?.length || 0} thành viên`
+              : identity ? "Tin nhắn mới được mã hóa đầu cuối" : "Chat cá nhân"}</span>
           </div>
         </div>
-
-        <div className="a-icon-actions">
-          {/* Nút gọi thoại & video dành cho Thành viên C */}
-          <button
-            type="button"
-            className="a-btn a-btn-secondary a-btn-sm"
-            onClick={() => onStartCall("audio")}
-            title="Gọi thoại"
-          >
-            <Phone size={15} />
-            Thoại
-          </button>
-          <button
-            type="button"
-            className="a-btn a-btn-secondary a-btn-sm"
-            onClick={() => onStartCall("video")}
-            title="Gọi video"
-          >
-            <Video size={15} />
-            Video
-          </button>
+        <div className="chat-header-actions">
+          <button type="button" className="chat-action-btn" title="Ảnh và tệp đã gửi"
+            aria-label="Ảnh và tệp đã gửi" aria-expanded={showMedia}
+            onClick={() => setShowMedia((current) => !current)}><Images size={19} /></button>
+          {!room.isGroup && <>
+            <button type="button" className="chat-action-btn" onClick={() => onStartCall?.("audio")} title="Gọi thoại">📞</button>
+            <button type="button" className="chat-action-btn" onClick={() => onStartCall?.("video")} title="Gọi video">📹</button>
+          </>}
           {room.isGroup && (
-            <button
-              type="button"
-              className="a-btn a-btn-secondary a-btn-sm"
-              onClick={onOpenGroupSettings}
-              title="Cài đặt nhóm"
-            >
-              <Settings size={15} />
-              Nhóm
-            </button>
+            <button type="button" className="chat-action-btn" onClick={onOpenGroupSettings} title="Cài đặt nhóm">⚙️</button>
           )}
         </div>
+      </header>
+      <div className="chat-body">
+        <main className="chat-message-area">
+          <MessageList messages={readableMessages} currentUserId={currentUserId} onLoadOlder={loadOlder}
+            onReply={(message) => {
+              setEditingMessage(null);
+              setReplyTo({
+                _id: message._id, sender: message.sender,
+                text: message.text || message.attachment?.name || (message.image ? "Hình ảnh" : ""),
+              });
+            }}
+            onEdit={(message) => { setReplyTo(null); setEditingMessage(message); }}
+            onDelete={(message) => socket?.emit("delete_message", { roomId, messageId: message._id })}
+            onReact={(message, emoji) => socket?.emit("react_message", { roomId, messageId: message._id, emoji })}
+          />
+        </main>
+        {showMedia && <RoomMedia key={mediaRevision} roomId={roomId} decode={decode} onClose={() => setShowMedia(false)} />}
       </div>
-
-      {/* Danh Sách Tin Nhắn */}
-      <MessageList messages={messages} currentUserId={currentUserId} />
-
-      {/* Khung Soạn Thảo Tin Nhắn */}
-      <MessageInput onSendMessage={handleSendMessage} />
+      <footer className="chat-input-area">
+        {error && <p role="alert" className="chat-status">{error}</p>}
+        {!isConnected && socket && <p role="status" className="chat-status">Đang kết nối lại…</p>}
+        {!room.isGroup && encryption?.error && <p role="alert" className="chat-status">{encryption.error}</p>}
+        {incomingRequest ? (
+          <div className="chat-status">
+            <p>Bạn có muốn nhận tin nhắn từ người này?</p>
+            <button type="button" onClick={() => decideRequest("accepted")}>Chấp nhận</button>
+            <button type="button" onClick={() => decideRequest("declined")}>Từ chối</button>
+          </div>
+        ) : waiting || declined ? (
+          <p className="chat-status">{declined ? "Lời nhắn đã bị từ chối." : "Đã gửi lời nhắn. Đang chờ người nhận chấp nhận."}</p>
+        ) : <MessageInput
+          onSendMessage={(text, attachment, reply) => send("send_message", async () => {
+            const content = { text, attachment, replyTo: reply };
+            return room.isGroup ? content : {
+              encrypted: await encrypt(content), hasAttachment: Boolean(attachment),
+            };
+          })}
+          onEditMessage={(messageId, text) => send("edit_message", async () => room.isGroup
+            ? { messageId, newText: text }
+            : { messageId, encryptedEdit: await encrypt({ text }, messageId) })}
+          replyTo={replyTo} onCancelReply={() => setReplyTo(null)}
+          editingMessage={editingMessage} onCancelEdit={() => setEditingMessage(null)}
+        />}
+      </footer>
     </div>
   );
 }

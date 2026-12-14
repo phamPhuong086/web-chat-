@@ -8,11 +8,14 @@ const express = require("express");
 const router = express.Router();
 const { authMiddleware } = require("../middleware/auth");
 const { Room, User } = require("../models");
+const { withRoomAccess } = require("../utils/roomAccess");
 
 // GET /api/rooms - Lấy danh sách các phòng mà user hiện tại đang tham gia
 router.get("/", authMiddleware, async (req, res) => {
   try {
-    const rooms = await Room.find({ members: req.user.id })
+    const rooms = await Room.find({ members: req.user.id,
+      $nor: [{ requestRecipient: req.user.id, requestState: { $in: ["draft", "declined"] } }],
+    })
       .populate("members", "username avatar isOnline bio")
       .sort({ updatedAt: -1, createdAt: -1 });
 
@@ -54,6 +57,8 @@ router.post("/", authMiddleware, async (req, res) => {
       }).populate("members", "username avatar isOnline bio");
 
       if (existingRoom) {
+        if (existingRoom.requestState === "declined")
+          return res.status(403).json({ message: "Lời nhắn đã bị từ chối." });
         return res.json(existingRoom);
       }
 
@@ -61,9 +66,13 @@ router.post("/", authMiddleware, async (req, res) => {
       const newRoom = new Room({
         isGroup: false,
         members: [myId, targetId],
+        requestState: targetUser.friends.some((id) => String(id) === myId) ? "accepted" : "draft",
+        requestRecipient: targetId,
       });
       await newRoom.save();
       await newRoom.populate("members", "username avatar isOnline bio");
+      req.app.get("io")?.to(newRoom.requestState === "draft" ? myId : newRoom.members.map((member) => String(member._id)))
+        .emit("room_changed", newRoom);
 
       return res.status(201).json(newRoom);
     }
@@ -83,6 +92,8 @@ router.post("/", authMiddleware, async (req, res) => {
     });
     await group.save();
     await group.populate("members", "username avatar isOnline bio");
+    req.app.get("io")?.to(group.members.map((member) => String(member._id)))
+      .emit("room_changed", group);
 
     return res.status(201).json(group);
   } catch (error) {
@@ -92,39 +103,70 @@ router.post("/", authMiddleware, async (req, res) => {
 });
 
 // PUT /api/rooms/:roomId - Cập nhật thông tin nhóm chat (chỉ creator)
+router.post("/:roomId/request", authMiddleware, async (req, res) => {
+  const { decision } = req.body;
+  if (!["accepted", "declined"].includes(decision)) return res.sendStatus(400);
+  try {
+    const room = await Room.findOneAndUpdate({
+      _id: req.params.roomId, isGroup: false, members: req.user.id,
+      requestState: "pending", requestRecipient: req.user.id,
+    }, { requestState: decision }, { new: true }).populate("members", "username avatar isOnline bio");
+    if (!room) return res.status(409).json({ message: "Lời nhắn không còn chờ bạn xử lý." });
+    const io = req.app.get("io");
+    for (const member of room.members) {
+      const id = String(member._id);
+      if (id === req.user.id && decision === "declined") io?.to(id).emit("room_removed", { roomId: String(room._id) });
+      else io?.to(id).emit("room_changed", room);
+    }
+    return res.json(room);
+  } catch {
+    return res.status(500).json({ message: "Không thể xử lý lời nhắn." });
+  }
+});
+
 router.put("/:roomId", authMiddleware, async (req, res) => {
   try {
     const { roomId } = req.params;
     const { name, description, avatar, memberIds } = req.body;
 
-    const room = await Room.findById(roomId);
-    if (!room) {
-      return res.status(404).json({ message: "Không tìm thấy phòng chat" });
-    }
+    return await withRoomAccess(roomId, async () => {
+      const room = await Room.findById(roomId);
+      if (!room) {
+        return res.status(404).json({ message: "Không tìm thấy phòng chat" });
+      }
 
-    if (!room.isGroup) {
-      return res.status(400).json({ message: "Chỉ có thể chỉnh sửa thông tin cho nhóm chat" });
-    }
+      if (!room.isGroup) {
+        return res.status(400).json({ message: "Chỉ có thể chỉnh sửa thông tin cho nhóm chat" });
+      }
 
-    if (room.creator && room.creator.toString() !== req.user.id) {
-      return res.status(403).json({ message: "Chỉ trưởng nhóm mới có quyền chỉnh sửa thông tin nhóm" });
-    }
+      if (room.creator && room.creator.toString() !== req.user.id) {
+        return res.status(403).json({ message: "Chỉ trưởng nhóm mới có quyền chỉnh sửa thông tin nhóm" });
+      }
 
-    const updateFields = {};
-    if (name !== undefined && name.trim()) updateFields.name = name.trim();
-    if (description !== undefined) updateFields.description = description.trim();
-    if (avatar !== undefined) updateFields.avatar = avatar;
-    if (Array.isArray(memberIds)) {
-      updateFields.members = [...new Set([req.user.id, ...memberIds])];
-    }
+      const updateFields = {};
+      if (name !== undefined && name.trim()) updateFields.name = name.trim();
+      if (description !== undefined) updateFields.description = description.trim();
+      if (avatar !== undefined) updateFields.avatar = avatar;
+      if (Array.isArray(memberIds)) {
+        updateFields.members = [...new Set([req.user.id, ...memberIds])];
+      }
 
-    const updatedRoom = await Room.findByIdAndUpdate(
-      roomId,
-      { $set: updateFields },
-      { new: true }
-    ).populate("members", "username avatar isOnline bio");
+      const updatedRoom = await Room.findByIdAndUpdate(
+        roomId,
+        { $set: updateFields },
+        { new: true }
+      ).populate("members", "username avatar isOnline bio");
 
-    return res.json(updatedRoom);
+      const io = req.app.get("io");
+      const currentMembers = updatedRoom.members.map((member) => String(member._id));
+      const removedMembers = room.members.map(String).filter((id) => !currentMembers.includes(id));
+      if (removedMembers.length) {
+        io?.to(removedMembers).emit("room_removed", { roomId });
+      }
+      io?.to(currentMembers).emit("room_changed", updatedRoom);
+
+      return res.json(updatedRoom);
+    });
   } catch (error) {
     console.error("Lỗi cập nhật nhóm:", error);
     return res.status(500).json({ message: "Lỗi hệ thống khi cập nhật nhóm: " + error.message });

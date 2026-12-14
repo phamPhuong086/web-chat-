@@ -13,10 +13,15 @@ import {
   X,
   Send,
 } from "lucide-react";
+import { useSocket } from "../../context/SocketContext";
 import api from "../../config/api";
 
 export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, onOpenCreateGroup }) {
+  const { socket } = useSocket();
   const [rooms, setRooms] = useState([]);
+  const [showRequests, setShowRequests] = useState(false);
+  const incoming = (room) => room.requestState === "pending" && room.requestRecipient === currentUserId;
+  const visibleRooms = rooms.filter((room) => incoming(room) === showRequests);
   const [loading, setLoading] = useState(false);
   const [showDirectChatModal, setShowDirectChatModal] = useState(false);
   const [searchUserKeyword, setSearchUserKeyword] = useState("");
@@ -30,7 +35,8 @@ export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, 
       const res = await api.get("/rooms");
       setRooms(res.data || []);
       if (!selectedRoomId && res.data && res.data.length > 0) {
-        onSelectRoom(res.data[0]);
+        const first = res.data.find((room) => !incoming(room));
+        if (first) onSelectRoom(first);
       }
     } catch (err) {
       console.error("Lỗi khi tải danh sách phòng:", err);
@@ -44,6 +50,23 @@ export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, 
   }, []);
 
   // Tìm kiếm người dùng để mở chat 1-1
+  useEffect(() => {
+    if (!socket) return;
+    const update = (room) => setRooms((current) =>
+      [room, ...current.filter((item) => item._id !== room._id)]);
+    const remove = ({ roomId }) => setRooms((current) =>
+      current.filter((room) => room._id !== roomId));
+    const refresh = () => api.get("/rooms").then(({ data }) => setRooms(data)).catch(() => {});
+    socket.on("room_changed", update);
+    socket.on("room_removed", remove);
+    socket.on("connect", refresh);
+    return () => {
+      socket.off("room_changed", update);
+      socket.off("room_removed", remove);
+      socket.off("connect", refresh);
+    };
+  }, [socket]);
+
   const handleSearchUsers = async (e) => {
     e.preventDefault();
     if (!searchUserKeyword.trim()) return;
@@ -110,10 +133,16 @@ export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, 
       </div>
 
       {/* Danh sách phòng */}
+      <div className="sidebar-tabs">
+        <button className="sidebar-tab-btn" type="button" aria-pressed={!showRequests} onClick={() => setShowRequests(false)}>Hội thoại</button>
+        <button className="sidebar-tab-btn" type="button" aria-pressed={showRequests} onClick={() => setShowRequests(true)}>
+          Tin nhắn chờ ({rooms.filter(incoming).length})
+        </button>
+      </div>
       <div className="a-panel-body a-scroll">
         {loading ? (
           <div className="a-empty">Đang tải danh sách hội thoại...</div>
-        ) : rooms.length === 0 ? (
+        ) : showRequests && !visibleRooms.length ? <p>Không có tin nhắn chờ.</p> : visibleRooms.length === 0 ? (
           <div className="a-empty">
             <div className="a-empty-icon">
               <MessageSquare size={22} />
@@ -130,7 +159,7 @@ export default function RoomList({ currentUserId, selectedRoomId, onSelectRoom, 
           </div>
         ) : (
           <div className="a-list">
-            {rooms.map((room) => {
+            {visibleRooms.map((room) => {
               const isSelected = selectedRoomId === room._id;
               const otherMember = !room.isGroup
                 ? room.members?.find((m) => (m._id || m) !== currentUserId)
