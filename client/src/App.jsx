@@ -4,8 +4,19 @@
  * @description Root Component kết nối các Module tính năng của A, B, C
  */
 
-import { useEffect, useState } from "react";
+import { useState, useEffect } from "react";
+import {
+  UserCog,
+  LogOut,
+  MessageSquare,
+  Users,
+  UserPlus,
+  Sun,
+  Moon,
+} from "lucide-react";
+
 import "./App.css";
+import "./styles/memberA.css";
 import api from "./config/api";
 
 import { useAuth } from "./context/AuthContext";
@@ -58,6 +69,20 @@ export default function App() {
   const user = realUser || (isDemo ? DEMO_USER : null);
 
   // Tab bên trái
+  // Chế độ màu tối / sáng (mặc định tối, lưu vào localStorage)
+  const [theme, setTheme] = useState(() => localStorage.getItem("chat_theme") || "dark");
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("chat_theme", theme);
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  };
+
+  // Tab chuyển đổi ở thanh bên: "rooms" | "friends" | "requests" (Của A)
+
   const [activeTab, setActiveTab] = useState("rooms");
 
   // Phòng chat đang chọn
@@ -132,7 +157,7 @@ export default function App() {
 
   // Chưa đăng nhập và không bật chế độ demo
   if (!user) {
-    return <AuthScreen />;
+    return <AuthScreen theme={theme} onToggleTheme={toggleTheme} />;
   }
 
   // Xử lý gọi điện
@@ -215,79 +240,88 @@ export default function App() {
       <div className="sidebar">
 
         <div className="sidebar-header">
-          <div>
-            <strong>{user.username}</strong>
-
-            <div style={{ fontSize: 12, color: "green" }}>
-              ● Trực tuyến
+          <div className="a-user-chip">
+            <div className="a-avatar">
+              {user.avatar ? (
+                <img src={user.avatar} alt={user.username} />
+              ) : (
+                user.username?.charAt(0).toUpperCase()
+              )}
+              <span className="a-status-dot online" />
             </div>
-
-            {isDemo && (
-              <div style={{ fontSize: 11, color: "#d97706" }}>
-                Chế độ xem thử
+            <div className="a-user-meta">
+              <div className="a-user-name">{user.username}</div>
+              <div className="a-user-status">
+                <span className="a-user-status-dot" />
+                Trực tuyến
               </div>
-            )}
+            </div>
           </div>
 
-          <div style={{ display: "flex", gap: 6 }}>
-            {!isDemo && (
-              <>
-                <button
-                  onClick={() => setIsProfileOpen(true)}
-                  title="Hồ sơ"
-                >
-                  👤
-                </button>
+          <div className="a-icon-actions">
+            <button
+              type="button"
+              className="a-icon-btn"
+              onClick={toggleTheme}
+              title={theme === "dark" ? "Chuyển sang chế độ sáng" : "Chuyển sang chế độ tối"}
+            >
+              {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+            <button
+              type="button"
+              className="a-icon-btn"
+              onClick={() => setIsProfileOpen(true)}
+              title="Hồ sơ cá nhân"
+            >
+              <UserCog size={17} />
+            </button>
+            <button
+              type="button"
+              className="a-icon-btn danger"
+              onClick={logout}
+              title="Đăng xuất"
+            >
+              <LogOut size={17} />
+            </button>
 
-                <button
-                  onClick={handleLogout}
-                  title="Đăng xuất"
-                >
-                  🚪
-                </button>
-              </>
-            )}
-
-            {isDemo && (
-              <button onClick={handleLogout} title="Thoát xem thử">
-                ✕
-              </button>
-            )}
           </div>
         </div>
 
         {/* Các tab */}
         <div className="sidebar-tabs">
           <button
-            className={`sidebar-tab-btn ${
-              activeTab === "rooms" ? "active" : ""
-            }`}
+            type="button"
+            className={`sidebar-tab-btn ${activeTab === "rooms" ? "active" : ""}`}
+
             onClick={() => setActiveTab("rooms")}
           >
+            <MessageSquare size={15} />
             Chat
           </button>
 
           <button
-            className={`sidebar-tab-btn ${
-              activeTab === "friends" ? "active" : ""
-            }`}
+            type="button"
+            className={`sidebar-tab-btn ${activeTab === "friends" ? "active" : ""}`}
+
             onClick={() => setActiveTab("friends")}
           >
+            <Users size={15} />
             Bạn Bè
           </button>
 
           <button
-            className={`sidebar-tab-btn ${
-              activeTab === "requests" ? "active" : ""
-            }`}
+            type="button"
+            className={`sidebar-tab-btn ${activeTab === "requests" ? "active" : ""}`}
+
             onClick={() => setActiveTab("requests")}
           >
+            <UserPlus size={15} />
             Lời Mời
           </button>
         </div>
 
-        {/* Nội dung sidebar */}
-        <div className="sidebar-content">
+        {/* Nội dung thanh bên theo Tab */}
+        <div className="sidebar-content a-scroll">
 
           {activeTab === "rooms" && (
             isDemo ? (

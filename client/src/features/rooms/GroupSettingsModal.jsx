@@ -5,6 +5,20 @@
  */
 
 import { useState, useEffect } from "react";
+import {
+  Settings,
+  X,
+  Image as ImageIcon,
+  FileText,
+  Users,
+  UserPlus,
+  UserMinus,
+  Search,
+  Crown,
+  Save,
+  Info,
+  Plus,
+} from "lucide-react";
 import api from "../../config/api";
 
 export default function GroupSettingsModal({ isOpen, onClose, room, currentUserId, onGroupUpdated }) {
@@ -118,169 +132,224 @@ export default function GroupSettingsModal({ isOpen, onClose, room, currentUserI
   };
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <div style={{ background: "#fff", padding: 24, borderRadius: 8, width: 460, maxHeight: "90vh", overflowY: "auto" }}>
-        <h3 style={{ margin: "0 0 12px 0", fontSize: 18 }}>Cài Đặt Nhóm: {room.name}</h3>
-        {!isCreator && (
-          <p style={{ color: "#d97706", fontSize: 13, background: "#fef3c7", padding: 8, borderRadius: 4, margin: "0 0 12px 0" }}>
-            Bạn là thành viên (chỉ Trưởng nhóm mới có quyền đổi thông tin, thêm hoặc xóa thành viên).
-          </p>
-        )}
-        <form onSubmit={handleUpdate}>
-          <div style={{ marginBottom: 12 }}>
-            <label style={{ fontSize: 13, fontWeight: 600 }}>Tên nhóm:</label>
-            <input
-              type="text"
-              disabled={!isCreator}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              style={{ width: "100%", padding: 8, marginTop: 4, boxSizing: "border-box" }}
-              required
-            />
-          </div>
+    <div className="a-modal-backdrop" onClick={onClose}>
+      <div className="a-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="a-modal-header">
+          <h3 className="a-modal-title">
+            <Settings size={18} color="#4f46e5" />
+            Cài Đặt Nhóm
+          </h3>
+          <button type="button" className="a-icon-btn" onClick={onClose} title="Đóng">
+            <X size={16} />
+          </button>
+        </div>
 
-          <div style={{ marginBottom: 12 }}>
-            <label style={{ fontSize: 13, fontWeight: 600 }}>Ảnh đại diện nhóm (URL ảnh):</label>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
-              {avatar && (
-                <img
-                  src={avatar}
-                  alt="Group avatar preview"
-                  style={{ width: 40, height: 40, borderRadius: "50%", objectFit: "cover", border: "1px solid #e5e7eb", flexShrink: 0 }}
-                  onError={(e) => { e.currentTarget.style.display = "none"; }}
-                />
-              )}
+        <div className="a-modal-body a-scroll">
+          {!isCreator && (
+            <div className="a-alert a-alert-warning">
+              <Info size={16} style={{ flexShrink: 0 }} />
+              <span>Bạn là thành viên (chỉ Trưởng nhóm mới có quyền chỉnh sửa nhóm hoặc quản lý thành viên).</span>
+            </div>
+          )}
+
+          <form id="a-group-settings-form" onSubmit={handleUpdate}>
+            <div className="a-profile-banner">
+              <div className="a-avatar a-avatar-lg">
+                {avatar ? (
+                  <img
+                    src={avatar}
+                    alt={name}
+                    onError={(e) => { e.currentTarget.style.display = "none"; }}
+                  />
+                ) : (
+                  <Users size={24} />
+                )}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="a-user-name" style={{ fontSize: 15 }}>{name || room.name}</div>
+                <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
+                  {members.length} thành viên
+                </div>
+              </div>
+            </div>
+
+            <div className="a-field">
+              <label className="a-label">
+                <Users size={14} />
+                Tên nhóm
+              </label>
               <input
                 type="text"
+                className="a-input"
+                disabled={!isCreator}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="a-field">
+              <label className="a-label">
+                <ImageIcon size={14} />
+                Ảnh đại diện nhóm (URL ảnh)
+              </label>
+              <input
+                type="text"
+                className="a-input"
                 disabled={!isCreator}
                 placeholder="https://example.com/group-avatar.png"
                 value={avatar}
                 onChange={(e) => setAvatar(e.target.value)}
-                style={{ width: "100%", padding: 8, boxSizing: "border-box" }}
               />
             </div>
-          </div>
 
-          <div style={{ marginBottom: 12 }}>
-            <label style={{ fontSize: 13, fontWeight: 600 }}>Mô tả nhóm:</label>
-            <textarea
-              disabled={!isCreator}
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              style={{ width: "100%", padding: 8, marginTop: 4, boxSizing: "border-box" }}
-            />
-          </div>
-
-          {/* Thêm thành viên mới (chỉ trưởng nhóm) */}
-          {isCreator && (
-            <div style={{ marginBottom: 14 }}>
-              <label style={{ fontSize: 13, fontWeight: 600 }}>Thêm thành viên mới:</label>
-              <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-                <input
-                  type="text"
-                  placeholder="Tìm username để thêm vào nhóm..."
-                  value={searchKeyword}
-                  onChange={(e) => setSearchKeyword(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleSearchUsers();
-                    }
-                  }}
-                  style={{ flex: 1, padding: 8, boxSizing: "border-box" }}
-                />
-                <button
-                  type="button"
-                  disabled={searching}
-                  onClick={handleSearchUsers}
-                  style={{ padding: "8px 12px", background: "#f3f4f6", border: "1px solid #d1d5db", cursor: "pointer" }}
-                >
-                  {searching ? "..." : "Tìm"}
-                </button>
-              </div>
-              {searchResults.length > 0 && (
-                <ul style={{ listStyle: "none", padding: 0, marginTop: 6, maxHeight: 120, overflowY: "auto", border: "1px solid #e5e7eb", borderRadius: 4 }}>
-                  {searchResults.map((u) => (
-                    <li
-                      key={u._id}
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        padding: "6px 10px",
-                        borderBottom: "1px solid #f3f4f6",
-                      }}
-                    >
-                      <span style={{ fontSize: 13 }}>{u.username}</span>
-                      <button
-                        type="button"
-                        disabled={memberActionId === u._id}
-                        onClick={() => handleAddMember(u)}
-                        style={{ padding: "3px 10px", fontSize: 12, background: "#10b981", color: "#fff", border: "none", cursor: "pointer" }}
-                      >
-                        {memberActionId === u._id ? "..." : "+ Thêm"}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+            <div className="a-field">
+              <label className="a-label">
+                <FileText size={14} />
+                Mô tả nhóm
+              </label>
+              <textarea
+                className="a-textarea"
+                disabled={!isCreator}
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
             </div>
-          )}
 
-          <div style={{ marginBottom: 16 }}>
-            <label style={{ fontSize: 13, fontWeight: 600 }}>Thành viên nhóm ({members.length}):</label>
-            <ul style={{ listStyle: "none", padding: 0, marginTop: 6, maxHeight: 150, overflowY: "auto", border: "1px solid #e5e7eb", borderRadius: 4 }}>
-              {members.map((m) => {
-                const memberId = m._id || m;
-                const memberUsername = m.username || memberId;
-                const isMemberCreator = String(memberId) === String(creatorId);
-
-                return (
-                  <li
-                    key={memberId}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      padding: "6px 10px",
-                      borderBottom: "1px solid #f3f4f6",
-                    }}
-                  >
-                    <span>
-                      {memberUsername} {isMemberCreator && <em style={{ fontSize: 11, color: "#4f46e5" }}>(Trưởng nhóm)</em>}
-                    </span>
-                    {isCreator && !isMemberCreator && (
-                      <button
-                        type="button"
-                        disabled={memberActionId === memberId}
-                        onClick={() => handleRemoveMember(memberId)}
-                        style={{ color: "#ef4444", fontSize: 12, border: "none", background: "none", cursor: "pointer" }}
-                      >
-                        {memberActionId === memberId ? "..." : "Xóa khỏi nhóm"}
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <button type="button" onClick={onClose} style={{ padding: "8px 16px", cursor: "pointer" }}>
-              Đóng
-            </button>
+            {/* Thêm thành viên mới (chỉ trưởng nhóm) */}
             {isCreator && (
-              <button
-                type="submit"
-                disabled={submitting}
-                style={{ padding: "8px 16px", background: "#4f46e5", color: "#fff", border: "none", cursor: "pointer" }}
-              >
-                {submitting ? "Đang lưu..." : "Lưu thay đổi"}
-              </button>
+              <div className="a-field">
+                <label className="a-label">
+                  <UserPlus size={14} />
+                  Thêm thành viên mới
+                </label>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <div className="a-input-wrap">
+                    <span className="a-input-icon">
+                      <Search size={15} />
+                    </span>
+                    <input
+                      type="text"
+                      className="a-input has-icon"
+                      placeholder="Tìm username để thêm vào nhóm..."
+                      value={searchKeyword}
+                      onChange={(e) => setSearchKeyword(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleSearchUsers();
+                        }
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={searching}
+                    className="a-btn a-btn-secondary"
+                    onClick={handleSearchUsers}
+                  >
+                    <Search size={14} />
+                    {searching ? "..." : "Tìm"}
+                  </button>
+                </div>
+
+                {searchResults.length > 0 && (
+                  <ul className="a-member-list a-scroll">
+                    {searchResults.map((u) => (
+                      <li key={u._id} className="a-member-item">
+                        <div className="a-card-left">
+                          <div className="a-avatar a-avatar-sm a-avatar-green">
+                            {u.avatar ? (
+                              <img src={u.avatar} alt={u.username} />
+                            ) : (
+                              u.username?.charAt(0).toUpperCase()
+                            )}
+                          </div>
+                          <span style={{ fontSize: 13.5, fontWeight: 500 }}>{u.username}</span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={memberActionId === u._id}
+                          className="a-btn a-btn-success a-btn-sm"
+                          onClick={() => handleAddMember(u)}
+                        >
+                          <Plus size={13} />
+                          {memberActionId === u._id ? "..." : "Thêm"}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
-          </div>
-        </form>
+
+            <div className="a-field" style={{ marginBottom: 0 }}>
+              <label className="a-label">
+                <Users size={14} />
+                Thành viên nhóm ({members.length})
+              </label>
+              <ul className="a-member-list a-scroll">
+                {members.map((m) => {
+                  const memberId = m._id || m;
+                  const memberUsername = m.username || memberId;
+                  const isMemberCreator = String(memberId) === String(creatorId);
+
+                  return (
+                    <li key={memberId} className="a-member-item">
+                      <div className="a-card-left">
+                        <div className="a-avatar a-avatar-sm">
+                          {m.avatar ? (
+                            <img src={m.avatar} alt={memberUsername} />
+                          ) : (
+                            String(memberUsername).charAt(0).toUpperCase()
+                          )}
+                        </div>
+                        <span style={{ fontSize: 13.5, fontWeight: 500 }}>{memberUsername}</span>
+                        {isMemberCreator && (
+                          <span className="a-badge a-badge-primary">
+                            <Crown size={11} />
+                            Trưởng nhóm
+                          </span>
+                        )}
+                      </div>
+
+                      {isCreator && !isMemberCreator && (
+                        <button
+                          type="button"
+                          disabled={memberActionId === memberId}
+                          className="a-btn a-btn-danger-soft a-btn-sm"
+                          onClick={() => handleRemoveMember(memberId)}
+                          title="Xóa khỏi nhóm"
+                        >
+                          <UserMinus size={13} />
+                          {memberActionId === memberId ? "..." : "Xóa"}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </form>
+        </div>
+
+        <div className="a-modal-footer">
+          <button type="button" className="a-btn a-btn-secondary" onClick={onClose}>
+            Đóng
+          </button>
+          {isCreator && (
+            <button
+              type="submit"
+              form="a-group-settings-form"
+              disabled={submitting}
+              className="a-btn a-btn-primary"
+            >
+              <Save size={15} />
+              {submitting ? "Đang lưu..." : "Lưu thay đổi"}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
