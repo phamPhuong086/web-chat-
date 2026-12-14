@@ -1,11 +1,12 @@
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import Attachment from "./Attachment";
 
 const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢"];
 
 export default function MessageList({
   messages = [],
+  onLoadOlder,
   currentUserId,
   onReply,
   onEdit,
@@ -14,10 +15,28 @@ export default function MessageList({
 }) {
   const messagesEndRef = useRef(null);
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({
-      behavior: "smooth",
-    });
+  const listRef = useRef(null);
+  const previousFirst = useRef(null);
+  const pinnedBottom = useRef(true);
+  const anchor = useRef(null);
+  function rememberPosition(list) {
+    const top = list.getBoundingClientRect().top;
+    const row = Array.from(list.children).find((item) => item.dataset.id && item.getBoundingClientRect().bottom > top);
+    anchor.current = row && { row, offset: row.getBoundingClientRect().top - top };
+    pinnedBottom.current = list.scrollHeight - list.clientHeight - list.scrollTop < 12;
+  }
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const first = messages[0]?._id;
+    const saved = anchor.current;
+    if (previousFirst.current && previousFirst.current !== first && saved?.row.isConnected) {
+      list.scrollTop += saved.row.getBoundingClientRect().top - list.getBoundingClientRect().top - saved.offset;
+    } else if (pinnedBottom.current) {
+      list.scrollTop = list.scrollHeight;
+    }
+    previousFirst.current = first;
+    rememberPosition(list);
   }, [messages]);
 
   const formatTime = (date) => {
@@ -55,7 +74,13 @@ export default function MessageList({
   }
 
   return (
-    <div className="message-list">
+    <div className="message-list" ref={listRef} onScroll={(event) => {
+      const list = event.currentTarget;
+      rememberPosition(list);
+      if (list.scrollTop < 50) onLoadOlder();
+    }} onWheel={(event) => {
+      if (event.deltaY < 0 && event.currentTarget.scrollTop === 0) onLoadOlder();
+    }}>
       {messages.map((msg) => {
         const isMe =
           String(msg.senderId) === String(currentUserId);
@@ -65,6 +90,7 @@ export default function MessageList({
         return (
           <div
             key={msg._id}
+            data-id={msg._id}
             className={`message-row ${
               isMe ? "message-mine" : "message-theirs"
             }`}

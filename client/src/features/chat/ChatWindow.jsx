@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Images } from "lucide-react";
 import api from "../../config/api";
 import { useSocket } from "../../context/SocketContext";
@@ -17,6 +17,28 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
   const [mediaRevision, setMediaRevision] = useState(0);
   const [error, setError] = useState("");
   const [accessDenied, setAccessDenied] = useState(false);
+  const olderCursor = useRef(undefined);
+  const olderRequest = useRef(null);
+  useEffect(() => () => olderRequest.current?.abort(), []);
+  async function loadOlder() {
+    const before = olderCursor.current;
+    if (!before || olderRequest.current) return;
+    const controller = new AbortController();
+    olderRequest.current = controller;
+    try {
+      const { data } = await api.get(`/messages/${roomId}`, { params: { before }, signal: controller.signal });
+      if (controller.signal.aborted) return;
+      olderCursor.current = data.hasMore ? data.messages[0]._id : null;
+      setMessages((current) => {
+        const ids = new Set(current.map((message) => message._id));
+        return [...data.messages.filter((message) => !ids.has(message._id)), ...current];
+      });
+    } catch {
+      if (!controller.signal.aborted) setError("Không thể tải tin cũ. Cuộn lên để thử lại.");
+    } finally {
+      olderRequest.current = null;
+    }
+  }
   const roomId = room?._id;
   const identity = encryption?.identity;
   const waiting = room?.requestState === "pending";
@@ -37,14 +59,15 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
     const updateMessage = (id, fields) =>
       setMessages((current) => current.map((message) => message._id === id ? { ...message, ...fields } : message));
 
-    const loadHistory = ({ roomId: id, messages: history }) => {
+    const loadHistory = ({ roomId: id, messages: history, hasMore }) => {
       if (!sameRoom(id)) return;
+      if (olderCursor.current === undefined) olderCursor.current = hasMore ? history[0]?._id : null;
       setAccessDenied(false);
       setError("");
       setMessages((current) => {
         const byId = new Map(current.map((message) => [message._id, message]));
         history.forEach((message) => byId.set(message._id, message));
-        return [...byId.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+        return [...byId.values()].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a._id.localeCompare(b._id));
       });
       setMediaRevision((value) => value + 1);
     };
@@ -194,7 +217,7 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
       </header>
       <div className="chat-body">
         <main className="chat-message-area">
-          <MessageList messages={readableMessages} currentUserId={currentUserId}
+          <MessageList messages={readableMessages} currentUserId={currentUserId} onLoadOlder={loadOlder}
             onReply={(message) => {
               setEditingMessage(null);
               setReplyTo({

@@ -46,11 +46,11 @@ const messageSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
-    attachment: {
+    attachment: new mongoose.Schema({
       name: String,
       type: String,
       data: String,
-    },
+    }, { _id: false }),
     encrypted: mongoose.Schema.Types.Mixed,
     encryptedEdit: mongoose.Schema.Types.Mixed,
     hasAttachment: { type: Boolean, default: false },

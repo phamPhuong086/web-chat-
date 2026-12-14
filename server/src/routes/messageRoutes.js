@@ -6,8 +6,27 @@ const { withRoomAccess } = require("../utils/roomAccess");
 
 const router = express.Router();
 
-router.get("/:roomId", authMiddleware, (_req, res) => {
-  res.status(501).json({ message: "Lịch sử hiện được tải qua Socket.IO" });
+router.get("/:roomId", authMiddleware, async (req, res) => {
+  const { roomId } = req.params;
+  const { before } = req.query;
+  if (!isObjectIdOrHexString(roomId) || !isObjectIdOrHexString(before)) return res.sendStatus(400);
+  const membership = { _id: roomId, members: req.user.id };
+  try {
+    if (!await Room.exists(membership)) return res.sendStatus(403);
+    const cursor = await Message.findOne({ _id: before, roomID: roomId }).select("createdAt").lean();
+    if (!cursor) return res.sendStatus(404);
+    const query = { roomID: roomId, $or: [
+      { createdAt: { $lt: cursor.createdAt } },
+      { createdAt: cursor.createdAt, _id: { $lt: cursor._id } },
+    ] };
+    const page = await Message.find(query).sort({ createdAt: -1, _id: -1 }).limit(21).lean();
+    return await withRoomAccess(roomId, async () => {
+      if (!await Room.exists(membership)) return res.sendStatus(403);
+      return res.json({ messages: page.slice(0, 20).reverse(), hasMore: page.length > 20 });
+    });
+  } catch {
+    return res.status(500).json({ message: "Không thể tải tin nhắn cũ." });
+  }
 });
 
 router.get("/:roomId/media", authMiddleware, async (req, res) => {

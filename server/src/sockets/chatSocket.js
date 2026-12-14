@@ -53,20 +53,24 @@ function registerChatSocket(io, socket) {
       }
 
       const history = [];
+      let hasMore = false;
       let bytes = 0;
       const messages = Message.find({ roomID: roomId })
-        .sort({ createdAt: -1, _id: -1 }).limit(100).lean().cursor({ batchSize: 4 });
+        .sort({ createdAt: -1, _id: -1 }).limit(101).lean().cursor({ batchSize: 4 });
 
       for await (const message of messages) {
         bytes += (message.encrypted?.data.length || 0) + (message.attachment?.data?.length || 0) +
           (message.image?.length || 0);
-        if (history.length && bytes > 12_000_000) break;
+        if (history.length === 100 || (history.length && bytes > 12_000_000)) {
+          hasMore = true;
+          break;
+        }
         history.push(message);
       }
 
       await withRoomAccess(roomId, async () => {
         if (await findRoom(roomId)) {
-          socket.emit("load_history", { roomId, messages: history.reverse() });
+          socket.emit("load_history", { roomId, messages: history.reverse(), hasMore });
         }
       });
     } catch (error) {
