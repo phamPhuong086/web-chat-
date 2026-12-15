@@ -12,6 +12,7 @@
  */
 
 import { useRef, useEffect, useState } from "react";
+import { Clock, Mic, MicOff, PhoneCall, PhoneOff, Video, VideoOff } from "lucide-react";
 
 export default function CallOverlay({
   callActive,
@@ -101,12 +102,17 @@ export default function CallOverlay({
         padding: "16px",
         textAlign: "center",
         color: "#fff",
-        background: "rgba(0,0,0,0.5)",
-        fontSize: 20,
-        fontWeight: "bold",
+        background: "rgba(0,0,0,0.55)",
+        fontSize: 18,
+        fontWeight: 600,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 8,
       }}
     >
-      ⏱️ {formatDuration(callDuration)}
+      <Clock size={18} />
+      <span>{formatDuration(callDuration)}</span>
     </div>
 
     {/* Khung hiển thị Video Remote (Đối phương) */}
@@ -124,37 +130,60 @@ export default function CallOverlay({
         {callType === "video" ? (
           <video ref={remoteVideoRef} autoPlay playsInline style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         ) : (
-          <div style={{ color: "#fff", fontSize: 24 }}>
+          <div style={{ color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", gap: 16 }}>
             <audio
               ref={remoteAudioRef}
               autoPlay
               playsInline
             />
-
-            <p>📞 Đang gọi thoại...</p>
+            <div style={{ width: 92, height: 92, borderRadius: "50%", background: "rgba(99, 102, 241, 0.22)", border: "2px solid rgba(129, 140, 248, 0.5)", display: "flex", alignItems: "center", justifyContent: "center", color: "#a5b4fc" }}>
+              <PhoneCall size={38} />
+            </div>
+            <p style={{ margin: 0, fontSize: 20, fontWeight: 500 }}>Đang gọi thoại...</p>
           </div>
         )}
 
         {/* Khung nhỏ hiển thị Video Local (Của mình) */}
         {callType === "video" && (
-          <div style={{ position: "absolute", bottom: 20, right: 20, width: 180, height: 120, background: "#333", borderRadius: 8, overflow: "hidden", border: "2px solid #fff" }}>
+          <div style={{ position: "absolute", bottom: 20, right: 20, width: 180, height: 120, background: "#333", borderRadius: 10, overflow: "hidden", border: "2px solid rgba(255,255,255,0.85)" }}>
             <video ref={localVideoRef} autoPlay muted playsInline style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           </div>
         )}
       </div>
 
       {/* Thanh điều khiển cuộc gọi */}
-      <div style={{ height: 80, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", gap: 20 }}>
-        <button onClick={onToggleMute} style={{ padding: "12px 20px", borderRadius: "50%", cursor: "pointer", background: isMuted ? "red" : "#444", color: "#fff" }}>
-          {isMuted ? "🔇 Bật Mic" : "🎙️ Tắt Mic"}
+      <div style={{ height: 88, background: "rgba(15, 23, 42, 0.9)", display: "flex", alignItems: "center", justifyContent: "center", gap: 16 }}>
+        <button
+          type="button"
+          onClick={onToggleMute}
+          title={isMuted ? "Bật micro" : "Tắt micro"}
+          aria-label={isMuted ? "Bật micro" : "Tắt micro"}
+          style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 18px", borderRadius: 999, border: "none", cursor: "pointer", background: isMuted ? "#ef4444" : "#334155", color: "#fff", fontWeight: 500, fontSize: 14 }}
+        >
+          {isMuted ? <MicOff size={18} /> : <Mic size={18} />}
+          <span>{isMuted ? "Bật Mic" : "Tắt Mic"}</span>
         </button>
         {callType === "video" && (
-          <button onClick={onToggleVideo} style={{ padding: "12px 20px", borderRadius: "50%", cursor: "pointer", background: isVideoOff ? "red" : "#444", color: "#fff" }}>
-            {isVideoOff ? "📷 Bật Cam" : "📹 Tắt Cam"}
+          <button
+            type="button"
+            onClick={onToggleVideo}
+            title={isVideoOff ? "Bật camera" : "Tắt camera"}
+            aria-label={isVideoOff ? "Bật camera" : "Tắt camera"}
+            style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 18px", borderRadius: 999, border: "none", cursor: "pointer", background: isVideoOff ? "#ef4444" : "#334155", color: "#fff", fontWeight: 500, fontSize: 14 }}
+          >
+            {isVideoOff ? <VideoOff size={18} /> : <Video size={18} />}
+            <span>{isVideoOff ? "Bật Cam" : "Tắt Cam"}</span>
           </button>
         )}
-        <button onClick={onEndCall} style={{ padding: "12px 24px", borderRadius: 24, cursor: "pointer", background: "red", color: "#fff", fontWeight: "bold" }}>
-          Kết Thúc
+        <button
+          type="button"
+          onClick={onEndCall}
+          title="Kết thúc cuộc gọi"
+          aria-label="Kết thúc cuộc gọi"
+          style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 22px", borderRadius: 999, border: "none", cursor: "pointer", background: "#ef4444", color: "#fff", fontWeight: 600, fontSize: 14 }}
+        >
+          <PhoneOff size={18} />
+          <span>Kết Thúc</span>
         </button>
       </div>
     </div>

@@ -135,6 +135,22 @@ router.put("/public-key", authMiddleware, async (req, res) => {
   }
 });
 
+// GET /api/users/:userId/profile - Lấy hồ sơ công khai của người dùng khác
+router.get("/:userId/profile", authMiddleware, async (req, res) => {
+  try {
+    const user = await User.findById(req.params.userId).select(
+      "username avatar bio hobbies birthday isOnline"
+    );
+    if (!user) {
+      return res.status(404).json({ message: "Không tìm thấy người dùng" });
+    }
+    return res.json(user);
+  } catch (error) {
+    console.error("Lỗi lấy hồ sơ người dùng:", error);
+    return res.status(500).json({ message: "Lỗi hệ thống: " + error.message });
+  }
+});
+
 // GET /api/users/:userId/public-key - Lấy Public Key của đối phương
 router.get("/:userId/public-key", authMiddleware, async (req, res) => {
   try {

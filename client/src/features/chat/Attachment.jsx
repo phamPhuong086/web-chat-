@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { FileText } from "lucide-react";
 import { fromBase64 } from "../../utils/crypto";
 
 const rasterType = /^image\/(?:png|jpeg|gif|webp|avif|bmp|x-icon)$/i;
@@ -33,7 +34,10 @@ export default function Attachment({ file, image }) {
     return (
       <a href={fileUrl} download={file.name} className="chat-attachment">
         {isRaster && <img src={fileUrl} alt={file.name} className="message-image" />}
-        <span>{file.name}</span>
+        <span className="chat-attachment-name">
+          {!isRaster && <FileText size={15} style={{ flexShrink: 0 }} />}
+          <span>{file.name}</span>
+        </span>
       </a>
     );
   }

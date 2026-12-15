@@ -1,13 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Images } from "lucide-react";
+import { ChevronDown, ChevronUp, Info, Lock, MessageSquare, Phone, Pin, PinOff, Settings, Users, Video } from "lucide-react";
 import api from "../../config/api";
 import { useSocket } from "../../context/SocketContext";
 import { decryptMessage, encryptMessage, messageContext } from "../../utils/crypto";
 import MessageList from "./MessageList";
 import MessageInput from "./MessageInput";
 import RoomMedia from "./RoomMedia";
+import UserProfileModal from "../profile/UserProfileModal";
 
-export default function ChatWindow({ room, currentUserId, encryption, onStartCall, onOpenGroupSettings }) {
+export default function ChatWindow({
+  room,
+  currentUserId,
+  currentUsername,
+  encryption,
+  onStartCall,
+  onOpenGroupSettings,
+  onRoomUpdated,
+  onRoomRemoved,
+}) {
   const { socket, isConnected } = useSocket();
   const [messages, setMessages] = useState([]);
   const [readableMessages, setReadableMessages] = useState([]);
@@ -17,6 +27,10 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
   const [mediaRevision, setMediaRevision] = useState(0);
   const [error, setError] = useState("");
   const [accessDenied, setAccessDenied] = useState(false);
+  const [viewingProfile, setViewingProfile] = useState(null);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [jumpTarget, setJumpTarget] = useState(null);
+  const [showAllPins, setShowAllPins] = useState(false);
   const olderCursor = useRef(undefined);
   const olderRequest = useRef(null);
   useEffect(() => () => olderRequest.current?.abort(), []);
@@ -29,6 +43,7 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
       const { data } = await api.get(`/messages/${roomId}`, { params: { before }, signal: controller.signal });
       if (controller.signal.aborted) return;
       olderCursor.current = data.hasMore ? data.messages[0]._id : null;
+      setHasOlder(Boolean(olderCursor.current));
       setMessages((current) => {
         const ids = new Set(current.map((message) => message._id));
         return [...data.messages.filter((message) => !ids.has(message._id)), ...current];
@@ -53,6 +68,48 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
     }
   }
 
+  async function handleTogglePin(message, shouldPin) {
+    try {
+      const { data } = await api.post(`/rooms/${roomId}/pin`, {
+        messageId: message._id,
+        pinned: shouldPin,
+      });
+      onRoomUpdated?.(data);
+    } catch (err) {
+      setError(err.response?.data?.message || "Không thể cập nhật ghim tin nhắn.");
+    }
+  }
+
+  async function handleLeaveGroup() {
+    const isCreator = String(room?.creator?._id || room?.creator) === String(currentUserId);
+    const confirmText = isCreator
+      ? "Bạn là Trưởng nhóm. Khi rời đi, quyền Trưởng nhóm sẽ tự động chuyển cho Phó nhóm hoặc thành viên kế tiếp. Bạn vẫn muốn rời nhóm?"
+      : "Bạn có chắc chắn muốn rời khỏi nhóm này?";
+    if (!window.confirm(confirmText)) return;
+    try {
+      await api.post(`/rooms/${roomId}/leave`);
+      onRoomRemoved?.();
+    } catch (err) {
+      setError(err.response?.data?.message || "Không thể rời khỏi nhóm.");
+    }
+  }
+
+  async function handleDissolveGroup() {
+    if (
+      !window.confirm(
+        `Giải tán nhóm "${room?.name}" sẽ xóa toàn bộ tin nhắn và không thể hoàn tác. Bạn có chắc chắn?`
+      )
+    ) {
+      return;
+    }
+    try {
+      await api.delete(`/rooms/${roomId}`);
+      onRoomRemoved?.();
+    } catch (err) {
+      setError(err.response?.data?.message || "Không thể giải tán nhóm.");
+    }
+  }
+
   useEffect(() => {
     if (!roomId || !socket) return;
     const sameRoom = (id) => String(id) === String(roomId);
@@ -61,7 +118,10 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
 
     const loadHistory = ({ roomId: id, messages: history, hasMore }) => {
       if (!sameRoom(id)) return;
-      if (olderCursor.current === undefined) olderCursor.current = hasMore ? history[0]?._id : null;
+      if (olderCursor.current === undefined) {
+        olderCursor.current = hasMore ? history[0]?._id : null;
+        setHasOlder(Boolean(olderCursor.current));
+      }
       setAccessDenied(false);
       setError("");
       setMessages((current) => {
@@ -181,10 +241,31 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
   }
 
   const member = room?.members?.find((member) => String(member._id || member) !== currentUserId);
+  const pinnedList = useMemo(() => {
+    if (!room?.isGroup || !Array.isArray(room.pinnedMessages)) return [];
+    return room.pinnedMessages.filter(
+      (item) => item && typeof item === "object" && !item.deleted
+    );
+  }, [room]);
+
+  const pinnedIds = useMemo(
+    () => new Set(pinnedList.map((item) => String(item._id))),
+    [pinnedList]
+  );
+
+  const mentionMembers = useMemo(() => {
+    if (!room?.isGroup || !Array.isArray(room.members)) return [];
+    return room.members
+      .filter((m) => m && typeof m === "object" && String(m._id) !== String(currentUserId))
+      .map((m) => ({ _id: m._id, username: m.username, avatar: m.avatar }));
+  }, [room, currentUserId]);
+
   if (!room || accessDenied) {
     return (
       <div className="chat-empty">
-        <div className="chat-empty-icon">💬</div>
+        <div className="chat-empty-icon">
+          <MessageSquare size={32} strokeWidth={1.8} />
+        </div>
         <h2>{accessDenied ? error : "Chào mừng đến với Web Chat"}</h2>
         <p>Chọn một hội thoại bên trái để bắt đầu trò chuyện.</p>
       </div>
@@ -194,30 +275,184 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
   return (
     <div className="chat-window">
       <header className="chat-header">
-        <div className="chat-header-user">
-          <div className="chat-avatar">{(room.name || member?.username || "C")[0].toUpperCase()}</div>
+        <button
+          type="button"
+          className="chat-header-user chat-header-user-btn"
+          title={room.isGroup ? "Xem cài đặt nhóm" : "Xem tiểu sử và thông tin"}
+          onClick={() => {
+            if (room.isGroup) {
+              onOpenGroupSettings?.();
+            } else if (member && typeof member === "object") {
+              setViewingProfile(member);
+            } else if (member) {
+              setViewingProfile({ _id: member, username: room.name || "Người dùng" });
+            }
+          }}
+        >
+          <div className="chat-avatar">
+            {room.isGroup ? (
+              room.avatar ? <img src={room.avatar} alt={room.name} /> : <Users size={20} />
+            ) : member?.avatar ? (
+              <img src={member.avatar} alt={member.username} />
+            ) : (
+              (room.name || member?.username || "C")[0].toUpperCase()
+            )}
+          </div>
           <div className="chat-header-info">
             <h3>{room.name || member?.username || "Cuộc trò chuyện"}</h3>
-            <span>{room.isGroup ? `${room.members?.length || 0} thành viên`
-              : identity ? "Tin nhắn mới được mã hóa đầu cuối" : "Chat cá nhân"}</span>
+            <span className="chat-header-subtitle">
+              {room.isGroup ? (
+                <>
+                  <Users size={12} />
+                  {room.members?.length || 0} thành viên
+                </>
+              ) : identity ? (
+                <>
+                  <Lock size={12} />
+                  Tin nhắn mới được mã hóa đầu cuối
+                </>
+              ) : (
+                "Chat cá nhân"
+              )}
+            </span>
           </div>
-        </div>
+        </button>
         <div className="chat-header-actions">
-          <button type="button" className="chat-action-btn" title="Ảnh và tệp đã gửi"
-            aria-label="Ảnh và tệp đã gửi" aria-expanded={showMedia}
-            onClick={() => setShowMedia((current) => !current)}><Images size={19} /></button>
-          {!room.isGroup && <>
-            <button type="button" className="chat-action-btn" onClick={() => onStartCall?.("audio")} title="Gọi thoại">📞</button>
-            <button type="button" className="chat-action-btn" onClick={() => onStartCall?.("video")} title="Gọi video">📹</button>
-          </>}
-          {room.isGroup && (
-            <button type="button" className="chat-action-btn" onClick={onOpenGroupSettings} title="Cài đặt nhóm">⚙️</button>
+          {!room.isGroup && (
+            <>
+              <button
+                type="button"
+                className="chat-action-btn"
+                onClick={() => onStartCall?.("audio")}
+                title="Gọi thoại"
+                aria-label="Gọi thoại"
+              >
+                <Phone size={18} />
+              </button>
+              <button
+                type="button"
+                className="chat-action-btn"
+                onClick={() => onStartCall?.("video")}
+                title="Gọi video"
+                aria-label="Gọi video"
+              >
+                <Video size={18} />
+              </button>
+            </>
           )}
+          {room.isGroup && (
+            <button
+              type="button"
+              className="chat-action-btn"
+              onClick={onOpenGroupSettings}
+              title="Cài đặt nhóm"
+              aria-label="Cài đặt nhóm"
+            >
+              <Settings size={18} />
+            </button>
+          )}
+          <button
+            type="button"
+            className={`chat-action-btn ${showMedia ? "active" : ""}`}
+            title="Thông tin về đoạn chat"
+            aria-label="Thông tin về đoạn chat"
+            aria-expanded={showMedia}
+            onClick={() => setShowMedia((current) => !current)}
+          >
+            <Info size={18} />
+          </button>
         </div>
       </header>
       <div className="chat-body">
         <main className="chat-message-area">
-          <MessageList messages={readableMessages} currentUserId={currentUserId} onLoadOlder={loadOlder}
+          {pinnedList.length > 0 && (
+            <div className="pinned-banner">
+              <div className="pinned-banner-main">
+                <button
+                  type="button"
+                  className="pinned-banner-content"
+                  title="Đi tới tin nhắn đã ghim"
+                  onClick={() =>
+                    setJumpTarget({ id: pinnedList[0]._id, seq: Date.now() })
+                  }
+                >
+                  <Pin size={15} className="pinned-banner-icon" />
+                  <div className="pinned-banner-text">
+                    <strong>
+                      Tin nhắn đã ghim · {pinnedList[0].sender}
+                    </strong>
+                    <span>
+                      {pinnedList[0].text ||
+                        pinnedList[0].attachment?.name ||
+                        (pinnedList[0].image ? "Hình ảnh" : "Tin nhắn")}
+                    </span>
+                  </div>
+                </button>
+                <div className="pinned-banner-actions">
+                  {pinnedList.length > 1 && (
+                    <button
+                      type="button"
+                      className="pinned-banner-btn"
+                      title={showAllPins ? "Thu gọn" : `Xem tất cả ${pinnedList.length} tin đã ghim`}
+                      onClick={() => setShowAllPins((v) => !v)}
+                    >
+                      <span>{pinnedList.length}</span>
+                      {showAllPins ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="pinned-banner-btn"
+                    title="Bỏ ghim"
+                    aria-label="Bỏ ghim"
+                    onClick={() => handleTogglePin(pinnedList[0], false)}
+                  >
+                    <PinOff size={14} />
+                  </button>
+                </div>
+              </div>
+
+              {showAllPins && pinnedList.length > 1 && (
+                <div className="pinned-banner-list">
+                  {pinnedList.slice(1).map((item) => (
+                    <div key={item._id} className="pinned-banner-subitem">
+                      <button
+                        type="button"
+                        className="pinned-banner-content"
+                        onClick={() =>
+                          setJumpTarget({ id: item._id, seq: Date.now() })
+                        }
+                      >
+                        <Pin size={13} className="pinned-banner-icon" />
+                        <div className="pinned-banner-text">
+                          <strong>{item.sender}</strong>
+                          <span>
+                            {item.text ||
+                              item.attachment?.name ||
+                              (item.image ? "Hình ảnh" : "Tin nhắn")}
+                          </span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        className="pinned-banner-btn"
+                        title="Bỏ ghim"
+                        aria-label="Bỏ ghim"
+                        onClick={() => handleTogglePin(item, false)}
+                      >
+                        <PinOff size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <MessageList messages={readableMessages} currentUserId={currentUserId} currentUsername={currentUsername}
+            isGroup={Boolean(room.isGroup)} pinnedIds={pinnedIds} onTogglePin={handleTogglePin}
+            onStartCall={onStartCall}
+            onLoadOlder={loadOlder} jumpTarget={jumpTarget}
             onReply={(message) => {
               setEditingMessage(null);
               setReplyTo({
@@ -230,7 +465,26 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
             onReact={(message, emoji) => socket?.emit("react_message", { roomId, messageId: message._id, emoji })}
           />
         </main>
-        {showMedia && <RoomMedia key={mediaRevision} roomId={roomId} decode={decode} onClose={() => setShowMedia(false)} />}
+        {showMedia && (
+          <RoomMedia
+            key={mediaRevision}
+            room={room}
+            roomId={roomId}
+            currentUserId={currentUserId}
+            isEncrypted={Boolean(!room.isGroup && identity)}
+            messages={readableMessages}
+            hasOlder={hasOlder}
+            onLoadOlder={loadOlder}
+            onJumpToMessage={(id) => setJumpTarget({ id, seq: Date.now() })}
+            onViewProfile={(u) => setViewingProfile(u)}
+            onLeaveGroup={handleLeaveGroup}
+            onDissolveGroup={handleDissolveGroup}
+            decode={decode}
+            onStartCall={onStartCall}
+            onOpenGroupSettings={onOpenGroupSettings}
+            onClose={() => setShowMedia(false)}
+          />
+        )}
       </div>
       <footer className="chat-input-area">
         {error && <p role="alert" className="chat-status">{error}</p>}
@@ -245,6 +499,7 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
         ) : waiting || declined ? (
           <p className="chat-status">{declined ? "Lời nhắn đã bị từ chối." : "Đã gửi lời nhắn. Đang chờ người nhận chấp nhận."}</p>
         ) : <MessageInput
+          mentionMembers={mentionMembers}
           onSendMessage={(text, attachment, reply) => send("send_message", async () => {
             const content = { text, attachment, replyTo: reply };
             return room.isGroup ? content : {
@@ -258,6 +513,10 @@ export default function ChatWindow({ room, currentUserId, encryption, onStartCal
           editingMessage={editingMessage} onCancelEdit={() => setEditingMessage(null)}
         />}
       </footer>
+      <UserProfileModal
+        user={viewingProfile}
+        onClose={() => setViewingProfile(null)}
+      />
     </div>
   );
 }

@@ -43,10 +43,22 @@ const roomSchema = new mongoose.Schema(
       ref: "User",
       default: null,
     },
+    admins: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+    ],
     members: [
       {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
+      },
+    ],
+    pinnedMessages: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Message",
       },
     ],
     requestState: { type: String, enum: ["draft", "pending", "accepted", "declined"] },

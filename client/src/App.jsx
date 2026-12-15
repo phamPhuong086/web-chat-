@@ -6,6 +6,7 @@
 
 import { useState, useEffect } from "react";
 import {
+  User,
   UserCog,
   LogOut,
   MessageSquare,
@@ -187,7 +188,7 @@ export default function App() {
 
     // Kiểm tra ID người nhận trước khi gọi
     if (targetId && String(targetId) !== currentUserId) {
-      startCall(String(targetId), type);
+      startCall(String(targetId), type, selectedRoom._id);
     } else {
       alert("Không tìm thấy người nhận cuộc gọi");
     }
@@ -335,7 +336,10 @@ export default function App() {
                   }}
                   onClick={() => setSelectedRoom(DEMO_ROOM)}
                 >
-                  <strong>👤 Minh Anh</strong>
+                  <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <User size={15} />
+                    Minh Anh
+                  </strong>
 
                   <div style={{ fontSize: 12, color: "#64748b" }}>
                     Cuộc trò chuyện mẫu
@@ -387,10 +391,16 @@ export default function App() {
           room={selectedRoom}
           encryption={encryption?.userId === userId ? encryption : null}
           currentUserId={user.id}
+          currentUsername={user.username}
           onStartCall={handleStartCall}
           onOpenGroupSettings={() =>
             setIsGroupSettingsOpen(true)
           }
+          onRoomUpdated={(updated) => setSelectedRoom(updated)}
+          onRoomRemoved={() => {
+            setSelectedRoom(null);
+            setIsGroupSettingsOpen(false);
+          }}
         />
       </div>
 
@@ -419,6 +429,10 @@ export default function App() {
             onGroupUpdated={(updated) =>
               setSelectedRoom(updated)
             }
+            onGroupRemoved={() => {
+              setSelectedRoom(null);
+              setIsGroupSettingsOpen(false);
+            }}
           />
         </>
       )}

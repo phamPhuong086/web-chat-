@@ -12,7 +12,7 @@ const { User, FriendRequest } = require("../models");
 // GET /api/friends - Lấy danh sách bạn bè của user hiện tại
 router.get("/", authMiddleware, async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).populate("friends", "username avatar isOnline bio");
+    const user = await User.findById(req.user.id).populate("friends", "username avatar isOnline bio hobbies birthday");
     return res.json(user ? user.friends : []);
   } catch (error) {
     console.error("Lỗi lấy danh sách bạn bè:", error);

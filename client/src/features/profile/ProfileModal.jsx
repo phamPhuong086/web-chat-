@@ -219,7 +219,7 @@ export default function ProfileModal({ isOpen, onClose }) {
                 <div className="a-field">
                   <label className="a-label">
                     <FileText size={14} />
-                    Tiểu sử (Bio)
+                    Tiểu sử
                   </label>
                   <textarea
                     rows={3}

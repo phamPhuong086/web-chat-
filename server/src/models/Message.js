@@ -30,6 +30,16 @@ const messageSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    type: {
+      type: String,
+      enum: ["user", "system", "call"],
+      default: "user",
+    },
+    callInfo: {
+      callType: { type: String, enum: ["audio", "video"] },
+      status: { type: String, enum: ["completed", "missed", "rejected"] },
+      duration: { type: Number, default: 0 },
+    },
     sender: {
       type: String,
       required: true,

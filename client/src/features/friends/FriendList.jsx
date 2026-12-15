@@ -15,6 +15,7 @@ import {
   Clock,
 } from "lucide-react";
 import api from "../../config/api";
+import UserProfileModal from "../profile/UserProfileModal";
 
 export default function FriendList({ onSelectFriendToChat }) {
   const [friends, setFriends] = useState([]);
@@ -23,6 +24,7 @@ export default function FriendList({ onSelectFriendToChat }) {
   const [searching, setSearching] = useState(false);
   const [sentRequestIds, setSentRequestIds] = useState([]);
   const [actionLoadingId, setActionLoadingId] = useState(null);
+  const [viewingUser, setViewingUser] = useState(null);
 
   const fetchFriends = async () => {
     try {
@@ -128,7 +130,16 @@ export default function FriendList({ onSelectFriendToChat }) {
 
                 return (
                   <li key={u._id} className="a-card-row">
-                    <div className="a-card-left">
+                    <div
+                      className="a-card-left a-clickable-user"
+                      role="button"
+                      tabIndex={0}
+                      title="Xem tiểu sử và thông tin"
+                      onClick={() => setViewingUser(u)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") setViewingUser(u);
+                      }}
+                    >
                       <div className="a-avatar a-avatar-sm a-avatar-green">
                         {u.avatar ? (
                           <img src={u.avatar} alt={u.username} />
@@ -142,6 +153,11 @@ export default function FriendList({ onSelectFriendToChat }) {
                         <div style={{ fontSize: 11.5, color: u.isOnline ? "#16a34a" : "#94a3b8" }}>
                           {u.isOnline ? "Đang hoạt động" : "Ngoại tuyến"}
                         </div>
+                        {u.bio?.trim() && (
+                          <div className="a-user-bio-snippet" title={u.bio}>
+                            {u.bio}
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -197,7 +213,16 @@ export default function FriendList({ onSelectFriendToChat }) {
               const isBusy = actionLoadingId === f._id;
               return (
                 <li key={f._id} className="a-card-row">
-                  <div className="a-card-left">
+                  <div
+                    className="a-card-left a-clickable-user"
+                    role="button"
+                    tabIndex={0}
+                    title="Xem tiểu sử và thông tin"
+                    onClick={() => setViewingUser(f)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") setViewingUser(f);
+                    }}
+                  >
                     <div className="a-avatar a-avatar-sm">
                       {f.avatar ? (
                         <img src={f.avatar} alt={f.username} />
@@ -211,6 +236,11 @@ export default function FriendList({ onSelectFriendToChat }) {
                       <div style={{ fontSize: 11.5, color: f.isOnline ? "#16a34a" : "#94a3b8" }}>
                         {f.isOnline ? "Đang hoạt động" : "Ngoại tuyến"}
                       </div>
+                      {f.bio?.trim() && (
+                        <div className="a-user-bio-snippet" title={f.bio}>
+                          {f.bio}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -240,6 +270,12 @@ export default function FriendList({ onSelectFriendToChat }) {
           </ul>
         )}
       </div>
+
+      <UserProfileModal
+        user={viewingUser}
+        onClose={() => setViewingUser(null)}
+        onStartChat={onSelectFriendToChat}
+      />
     </div>
   );
 }

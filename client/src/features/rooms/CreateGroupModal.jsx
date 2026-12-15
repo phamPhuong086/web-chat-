@@ -1,41 +1,54 @@
 /**
  * @file CreateGroupModal.jsx
- * @description Modal tạo nhóm chat mới và chọn thành viên
+ * @description Modal tạo nhóm chat mới (chỉ cho phép chọn thành viên từ danh sách bạn bè)
  * @assigned_to Thành viên A
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Users, X, Search, Plus, Check } from "lucide-react";
 import api from "../../config/api";
 
 export default function CreateGroupModal({ isOpen, onClose, onGroupCreated }) {
   const [groupName, setGroupName] = useState("");
   const [searchUser, setSearchUser] = useState("");
-  const [foundUsers, setFoundUsers] = useState([]);
+  const [friends, setFriends] = useState([]);
+  const [loadingFriends, setLoadingFriends] = useState(false);
   const [selectedMembers, setSelectedMembers] = useState([]);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      setGroupName("");
-      setSearchUser("");
-      setFoundUsers([]);
-      setSelectedMembers([]);
-    }
+    if (!isOpen) return;
+    setGroupName("");
+    setSearchUser("");
+    setSelectedMembers([]);
+
+    let active = true;
+    setLoadingFriends(true);
+    api
+      .get("/friends")
+      .then((res) => {
+        if (active) setFriends(Array.isArray(res.data) ? res.data : []);
+      })
+      .catch((err) => {
+        console.error("Lỗi tải danh sách bạn bè:", err);
+        if (active) setFriends([]);
+      })
+      .finally(() => {
+        if (active) setLoadingFriends(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  const filteredFriends = useMemo(() => {
+    const q = searchUser.trim().toLowerCase();
+    if (!q) return friends;
+    return friends.filter((f) => f.username?.toLowerCase().includes(q));
+  }, [friends, searchUser]);
 
-  const handleSearchUsers = async (e) => {
-    if (e) e.preventDefault();
-    if (!searchUser.trim()) return;
-    try {
-      const res = await api.get(`/users/search?keyword=${encodeURIComponent(searchUser.trim())}`);
-      setFoundUsers(res.data || []);
-    } catch (err) {
-      console.error("Lỗi tìm kiếm người dùng:", err);
-    }
-  };
+  if (!isOpen) return null;
 
   const toggleSelectMember = (user) => {
     if (selectedMembers.some((m) => m._id === user._id)) {
@@ -76,10 +89,15 @@ export default function CreateGroupModal({ isOpen, onClose, onGroupCreated }) {
       <div className="a-modal" onClick={(e) => e.stopPropagation()}>
         <div className="a-modal-header">
           <h3 className="a-modal-title">
-            <Users size={18} color="#4f46e5" />
+            <Users size={18} color="var(--a-primary)" />
             Tạo Nhóm Chat Mới
           </h3>
-          <button type="button" className="a-icon-btn" onClick={onClose} title="Đóng">
+          <button
+            type="button"
+            className="a-icon-btn"
+            onClick={onClose}
+            title="Đóng"
+          >
             <X size={16} />
           </button>
         </div>
@@ -100,11 +118,13 @@ export default function CreateGroupModal({ isOpen, onClose, onGroupCreated }) {
 
             <div className="a-field">
               <label className="a-label">
-                Thành viên đã chọn ({selectedMembers.length})
+                Bạn bè đã chọn ({selectedMembers.length})
               </label>
               <div className="a-tags" style={{ minHeight: 28 }}>
                 {selectedMembers.length === 0 ? (
-                  <span style={{ fontSize: 12, color: "#94a3b8" }}>Chưa chọn thành viên nào</span>
+                  <span style={{ fontSize: 12, color: "var(--a-text-muted)" }}>
+                    Chưa chọn bạn bè nào
+                  </span>
                 ) : (
                   selectedMembers.map((m) => (
                     <span key={m._id} className="a-tag">
@@ -124,44 +144,61 @@ export default function CreateGroupModal({ isOpen, onClose, onGroupCreated }) {
             </div>
 
             <div className="a-field" style={{ marginBottom: 0 }}>
-              <label className="a-label">Tìm người dùng thêm vào nhóm</label>
-              <div style={{ display: "flex", gap: 6 }}>
-                <div className="a-input-wrap">
-                  <span className="a-input-icon">
-                    <Search size={15} />
-                  </span>
-                  <input
-                    type="text"
-                    className="a-input has-icon"
-                    placeholder="Nhập tên người dùng..."
-                    value={searchUser}
-                    onChange={(e) => setSearchUser(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleSearchUsers();
-                      }
-                    }}
-                  />
-                </div>
-                <button
-                  type="button"
-                  className="a-btn a-btn-secondary"
-                  onClick={handleSearchUsers}
-                >
-                  <Search size={14} />
-                  Tìm
-                </button>
+              <label className="a-label">
+                Chọn bạn bè thêm vào nhóm
+              </label>
+              <div className="a-input-wrap">
+                <span className="a-input-icon">
+                  <Search size={15} />
+                </span>
+                <input
+                  type="text"
+                  className="a-input has-icon"
+                  placeholder="Lọc trong danh sách bạn bè..."
+                  value={searchUser}
+                  onChange={(e) => setSearchUser(e.target.value)}
+                />
               </div>
 
               <ul className="a-member-list a-scroll" style={{ marginTop: 10 }}>
-                {foundUsers.length === 0 ? (
-                  <li style={{ fontSize: 12.5, color: "#94a3b8", textAlign: "center", padding: 14 }}>
-                    {searchUser ? "Không tìm thấy người dùng" : "Tìm theo username để chọn thành viên"}
+                {loadingFriends ? (
+                  <li
+                    style={{
+                      fontSize: 12.5,
+                      color: "var(--a-text-muted)",
+                      textAlign: "center",
+                      padding: 14,
+                    }}
+                  >
+                    Đang tải danh sách bạn bè...
+                  </li>
+                ) : friends.length === 0 ? (
+                  <li
+                    style={{
+                      fontSize: 12.5,
+                      color: "var(--a-text-muted)",
+                      textAlign: "center",
+                      padding: 14,
+                    }}
+                  >
+                    Bạn chưa có bạn bè nào. Hãy kết bạn trước để thêm vào nhóm!
+                  </li>
+                ) : filteredFriends.length === 0 ? (
+                  <li
+                    style={{
+                      fontSize: 12.5,
+                      color: "var(--a-text-muted)",
+                      textAlign: "center",
+                      padding: 14,
+                    }}
+                  >
+                    Không tìm thấy bạn bè nào khớp "{searchUser}"
                   </li>
                 ) : (
-                  foundUsers.map((u) => {
-                    const isChecked = selectedMembers.some((m) => m._id === u._id);
+                  filteredFriends.map((u) => {
+                    const isChecked = selectedMembers.some(
+                      (m) => m._id === u._id
+                    );
                     return (
                       <li
                         key={u._id}
@@ -169,8 +206,12 @@ export default function CreateGroupModal({ isOpen, onClose, onGroupCreated }) {
                         onClick={() => toggleSelectMember(u)}
                         style={{
                           cursor: "pointer",
-                          background: isChecked ? "var(--a-primary-soft)" : "var(--a-surface-elevated)",
-                          border: isChecked ? "1px solid var(--a-primary-border)" : "1px solid transparent",
+                          background: isChecked
+                            ? "var(--a-primary-soft)"
+                            : "var(--a-surface-elevated)",
+                          border: isChecked
+                            ? "1px solid var(--a-primary-border)"
+                            : "1px solid transparent",
                         }}
                       >
                         <div className="a-card-left">
@@ -180,12 +221,32 @@ export default function CreateGroupModal({ isOpen, onClose, onGroupCreated }) {
                             ) : (
                               u.username?.charAt(0).toUpperCase()
                             )}
+                            <span
+                              className={`a-status-dot ${
+                                u.isOnline ? "online" : ""
+                              }`}
+                            />
                           </div>
-                          <span style={{ fontSize: 13.5, fontWeight: 500 }}>{u.username}</span>
+                          <div style={{ minWidth: 0 }}>
+                            <div
+                              style={{ fontSize: 13.5, fontWeight: 500 }}
+                            >
+                              {u.username}
+                            </div>
+                            {u.bio?.trim() && (
+                              <div className="a-user-bio-snippet">{u.bio}</div>
+                            )}
+                          </div>
                         </div>
                         <span
-                          className={`a-badge ${isChecked ? "a-badge-primary" : ""}`}
-                          style={!isChecked ? { color: "#94a3b8" } : undefined}
+                          className={`a-badge ${
+                            isChecked ? "a-badge-primary" : ""
+                          }`}
+                          style={
+                            !isChecked
+                              ? { color: "var(--a-text-muted)" }
+                              : undefined
+                          }
                         >
                           {isChecked ? <Check size={14} /> : <Plus size={14} />}
                         </span>
@@ -199,7 +260,11 @@ export default function CreateGroupModal({ isOpen, onClose, onGroupCreated }) {
         </div>
 
         <div className="a-modal-footer">
-          <button type="button" className="a-btn a-btn-secondary" onClick={onClose}>
+          <button
+            type="button"
+            className="a-btn a-btn-secondary"
+            onClick={onClose}
+          >
             Hủy
           </button>
           <button

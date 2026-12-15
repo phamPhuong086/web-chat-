@@ -207,7 +207,7 @@ export default function useWebRTC(socket, currentUserId) {
 
 
   // Bắt đầu cuộc gọi thoại hoặc video
-  const startCall = useCallback(async (targetId, type = "video") => {
+  const startCall = useCallback(async (targetId, type = "video", roomId = null) => {
     // Kiểm tra kết nối Socket.IO
     if (!socket?.connected) {
       console.error("Socket.IO chưa kết nối");
@@ -269,6 +269,7 @@ export default function useWebRTC(socket, currentUserId) {
         targetId,
         offer: pc.localDescription.toJSON(),
         callType: type,
+        roomId,
       });
 
       console.log("Đã gửi yêu cầu gọi đến:", targetId);
@@ -500,6 +501,7 @@ export default function useWebRTC(socket, currentUserId) {
           // Thông báo cho người gọi
           socket.emit("call_rejected", {
             callerId: data.callerId,
+            reason: "timeout",
           });
 
           // Dọn dẹp toàn bộ tài nguyên cuộc gọi
