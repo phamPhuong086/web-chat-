@@ -11,7 +11,7 @@ const connectDatabase = async () => {
 
   // Lắng nghe các sự kiện kết nối của Mongoose
   mongoose.connection.on("connected", () => {
-    console.log("✅ [Database] Đã kết nối MongoDB thành công:", uri);
+    console.log("✅ [Database] Đã kết nối MongoDB thành công:");
   });
 
   mongoose.connection.on("error", (error) => {
