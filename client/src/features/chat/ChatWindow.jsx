@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Info, Lock, MessageSquare, Phone, Pin, PinOff, Settings, Users, Video } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, Info, Lock, MessageSquare, Phone, Pin, PinOff, Settings, Users, Video } from "lucide-react";
 import api from "../../config/api";
 import { useSocket } from "../../context/SocketContext";
 import { decryptMessage, encryptMessage, messageContext } from "../../utils/crypto";
@@ -9,6 +9,7 @@ import RoomMedia from "./RoomMedia";
 import UserProfileModal from "../profile/UserProfileModal";
 
 export default function ChatWindow({
+  onBack,
   room,
   currentUserId,
   currentUsername,
@@ -275,6 +276,9 @@ export default function ChatWindow({
   return (
     <div className="chat-window">
       <header className="chat-header">
+        <button type="button" className="room-back" aria-label="Về danh sách hội thoại" onClick={onBack}>
+          <ArrowLeft size={21} />
+        </button>
         <button
           type="button"
           className="chat-header-user chat-header-user-btn"

@@ -108,7 +108,7 @@ body {
 
 /* ---------- Sidebar Shell Enhancements ---------- */
 .sidebar {
-  width: 340px !important;
+  width: clamp(300px, 30vw, 340px);
   background: var(--a-surface) !important;
   border-right: 1px solid var(--a-border) !important;
 }

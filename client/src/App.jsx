@@ -232,7 +232,7 @@ export default function App() {
   };
 
   return (
-    <div className="app-container">
+    <div className={selectedRoom ? "app-container room-open" : "app-container"}>
 
       {/* ================================= */}
       {/* SIDEBAR - THÀNH VIÊN A */}
@@ -389,6 +389,7 @@ export default function App() {
         <ChatWindow
           key={selectedRoom?._id}
           room={selectedRoom}
+          onBack={() => setSelectedRoom(null)}
           encryption={encryption?.userId === userId ? encryption : null}
           currentUserId={user.id}
           currentUsername={user.username}
